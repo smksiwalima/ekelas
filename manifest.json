@@ -1,0 +1,9 @@
+{
+  "name": "E-Kelas Siwa Lima",
+  "short_name": "E-Kelas",
+  "start_url": "./#/beranda",
+  "display": "standalone",
+  "background_color": "#0a0a0b",
+  "theme_color": "#0a0a0b",
+  "icons": [{ "src": "img/logo.png", "sizes": "112x128", "type": "image/png" }]
+}
