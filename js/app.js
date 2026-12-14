@@ -11,8 +11,8 @@ const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
 const fe = (f, n) => f.querySelector('[name="' + n + '"]');
 const esc = v => String(v == null ? '' : v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const STAF = ['admin', 'coadmin'], GURU = ['admin', 'coadmin', 'guru'], SISWA = ['siswa', 'ketua'];
-const PERAN_NAMA = { admin: 'Kapro (Admin)', coadmin: 'Co-admin', guru: 'Guru', ketua: 'Ketua kelas', siswa: 'Siswa' };
+const STAF = ['admin', 'coadmin'], GURU = ['admin', 'coadmin', 'guru'], SISWA = ['siswa', 'ketua'], ABSEN = ['admin', 'coadmin', 'operator'];
+const PERAN_NAMA = { admin: 'Kapro (Admin)', coadmin: 'Co-admin', operator: 'Operator absen & jurnal', guru: 'Guru', ketua: 'Ketua kelas', siswa: 'Siswa' };
 const BULAN = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
 const HARI = ['Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
 const WARNA = { H: 's-ok', T: 's-or', S: 's-or', I: 's-blu', A: 's-red', B: 's-red', '-': 's-abu' };
@@ -26,6 +26,8 @@ const S = {
 };
 const isStaf = () => !!S.user && STAF.includes(S.user.peran);
 const isGuru = () => !!S.user && GURU.includes(S.user.peran);
+const isAbsen = () => !!S.user && ABSEN.includes(S.user.peran);
+const isOperator = () => !!S.user && S.user.peran === 'operator';
 const isSiswa = () => !!S.user && SISWA.includes(S.user.peran);
 const simpanUser = () => { localStorage.setItem('ek_t', S.token); localStorage.setItem('ek_u', JSON.stringify(S.user)); };
 const namaDepan = n => String(n || '').split(' ')[0];
@@ -164,6 +166,7 @@ const tglPendek = t => { const p = String(t).split('-'); return +p[2] + ' ' + BU
 const PILIHAN_PERAN = [
   ['admin', 'KP', 'Kapro (Admin)', 'Kepala Program Keahlian'],
   ['coadmin', 'CA', 'Co-admin', 'Guru jurusan pengelola'],
+  ['operator', 'OP', 'Operator absen & jurnal', 'Layar QR, absen siswa, jurnal kelas'],
   ['guru', 'GR', 'Guru mapel / wali kelas', 'Periksa tugas, rekap kelas'],
   ['ketua', 'KK', 'Ketua kelas', 'Jurnal guru dan catatan kelas'],
   ['siswa', 'SW', 'Siswa', 'Absen, tugas, dan nilai']
@@ -293,15 +296,15 @@ function galeriHTML(list) {
 // KERANGKA HALAMAN STAF (Kapro, co-admin, guru)
 // ===================================================================
 function menuStaf() {
-  const u = S.user, st = isStaf(), adm = u.peran === 'admin';
-  const absen = [st && ['qr', 'Layar QR'], ['hari', 'Hari ini'], ['rekap', 'Rekap & peringatan'], st && ['cara', 'Cara verifikasi']].filter(Boolean);
+  const u = S.user, st = isStaf(), adm = u.peran === 'admin', op = isOperator(), ab = isAbsen();
+  const absen = [ab && ['qr', 'Layar QR'], ['hari', 'Hari ini'], ['rekap', 'Rekap & peringatan'], ab && ['cara', 'Cara verifikasi']].filter(Boolean);
   const data = [['pengguna', 'Pengguna'], ['kelas', 'Kelas & jadwal'], ['banner', 'Gambar beranda'], ['libur', 'Hari libur'], ['atur', adm ? 'Pengaturan' : 'Pengaturan (lihat)']];
   return [
     { grp: 'Utama' },
     { p: 'beranda', t: 'Beranda', i: 'BR' },
     { p: 'absen', t: 'Absen Siswa', i: 'AB', sub: absen },
-    { p: 'lms', t: 'LMS', i: 'LM', sub: [['mapel', 'Mapel & tugas'], ['periksa', 'Periksa tugas'], ['galeri', 'Galeri karya']] },
-    (st || u.wali_kelas) && { p: 'kelas', t: 'Jurnal & catatan kelas', i: 'KK', sub: [['jurnal', 'Jurnal guru'], ['catatan', 'Catatan kelas']] },
+    !op && { p: 'lms', t: 'LMS', i: 'LM', sub: [['mapel', 'Mapel & tugas'], ['periksa', 'Periksa tugas'], ['galeri', 'Galeri karya']] },
+    (ab || u.wali_kelas) && { p: 'kelas', t: 'Jurnal & catatan kelas', i: 'KK', sub: [['jurnal', 'Jurnal guru'], ['catatan', 'Catatan kelas']] },
     { p: 'sertifikat', t: 'Sertifikat', i: 'SR' },
     st && { grp: 'Kelola' },
     st && { p: 'data', t: 'Data & pengaturan', i: 'DT', sub: data },
@@ -347,17 +350,17 @@ async function vBerandaStaf(el) {
   const jam = new Date().getHours(), salam = jam < 11 ? 'Selamat pagi' : jam < 15 ? 'Selamat siang' : jam < 19 ? 'Selamat sore' : 'Selamat malam';
   const sesi = r.sesi ? `<span class="st s-ok">Absen ${r.sesi} dibuka</span>` : '<span class="st s-abu">Absen sedang ditutup</span>';
   const persen = r.hari.siswa ? Math.round(r.hari.masuk / r.hari.siswa * 100) : 0;
-  el.innerHTML = `<div class="hd"><div><h1>${salam}, ${esc(u.peran === 'admin' ? 'Pak Kapro' : namaDepan(u.nama))}!</h1><p>${HARI[new Date().getDay()]}, ${tglID(hariIni())} · ${sesi}</p></div>${isStaf() ? '<a class="btn" href="#/absen/qr">Buka layar QR</a>' : '<a class="btn" href="#/lms/periksa">Periksa tugas</a>'}</div>
+  el.innerHTML = `<div class="hd"><div><h1>${salam}, ${esc(u.peran === 'admin' ? 'Pak Kapro' : namaDepan(u.nama))}!</h1><p>${HARI[new Date().getDay()]}, ${tglID(hariIni())} · ${sesi}</p></div>${isAbsen() ? '<a class="btn" href="#/absen/qr">Buka layar QR</a>' : '<a class="btn" href="#/lms/periksa">Periksa tugas</a>'}</div>
   ${r.peringatan.length ? `<div class="alarm" role="alert"><h2>Peringatan keras: ${r.peringatan.length} siswa melewati batas</h2><small>Batas per semester: sakit, izin, atau alpa lebih dari 10 kali, atau bolos lebih dari 5 kali.</small>${r.peringatan.slice(0, 8).map(s => `<div class="ar"><span><b>${esc(s.nama)}</b> · ${esc(s.kelas)}<small>${esc(s.alasan)}</small></span><a class="btn r k" href="#/absen/rekap" data-kls="${esc(s.kelas)}">Buka rekap & surat</a></div>`).join('')}${r.peringatan.length > 8 ? `<small>dan ${r.peringatan.length - 8} siswa lainnya</small>` : ''}</div>` : ''}
   <div class="kpis">
     <div class="card kpi"><span>${u.peran === 'guru' ? 'Kelas perwalian' : 'Seluruh siswa'} hadir hari ini</span><strong>${r.hari.masuk}<small class="muted" style="font-size:16px"> / ${r.hari.siswa}</small></strong><em>${persen}% sudah absen masuk, ${r.hari.pulang} absen pulang</em></div>
     <div class="card kpi"><span>Kehadiran semester</span><strong>${st.kehadiran}%</strong><em>${st.siswa} siswa, ${st.rombel} rombel</em></div>
-    <div class="card kpi"><span>Tugas menunggu dinilai</span><strong>${r.perluDinilai || 0}</strong><em>${isStaf() ? 'dari mapel yang Anda kelola' : 'dari mapel Anda'}</em></div>
+    ${isOperator() ? '' : `<div class="card kpi"><span>Tugas menunggu dinilai</span><strong>${r.perluDinilai || 0}</strong><em>${isStaf() ? 'dari mapel yang Anda kelola' : 'dari mapel Anda'}</em></div>`}
     <div class="card kpi"><span>Guru tidak masuk hari ini</span><strong>${r.guruAbsen.length}</strong><em>menurut jurnal ketua kelas</em></div>
   </div>
   <div class="g2 mb">
     <div class="card"><h2>Tren kehadiran</h2><div class="sub">Persen siswa absen masuk per hari sekolah</div>${grafikArea(st.tren.map(x => x.p), 'Tren kehadiran')}<div class="xl">${st.tren.length ? `<span>${tglPendek(st.tren[0].t)}</span><span>${tglPendek(st.tren[st.tren.length - 1].t)}</span>` : ''}</div></div>
-    <div class="card"><h2>Antrean pemeriksaan guru</h2><div class="sub">Batas periksa ${esc(S.set.batas_periksa_hari || 3)} hari. Merah berarti terlambat.</div><div class="rows">${r.antreanGuru.length ? r.antreanGuru.map(g => `<div><span class="mini">${esc(inisial(g.guru))}</span><span><b>${esc(g.guru)}</b><small>${esc(g.mapel)}</small></span><span class="st ${g.lewat ? 's-red' : 's-or'}">${g.jumlah} tugas · ${g.terlama} hari</span></div>`).join('') : kosong('Tidak ada antrean. Semua tugas sudah dinilai.')}</div></div>
+    ${isOperator() ? '<div class="card"><h2>Tugas operator</h2><div class="sub">Akun ini khusus Absen Siswa dan jurnal kelas.</div><div class="rows"><div><span class="mini">QR</span><span><b>Buka layar QR di gerbang</b><small>Pada jam absen masuk dan pulang</small></span><a class="btn g k" href="#/absen/qr">Buka</a></div><div><span class="mini">HI</span><span><b>Pantau absen hari ini</b><small>Siapa yang belum absen</small></span><a class="btn g k" href="#/absen/hari">Buka</a></div><div><span class="mini">JR</span><span><b>Isi atau cek jurnal guru</b><small>Per kelas, per jam pelajaran</small></span><a class="btn g k" href="#/kelas/jurnal">Buka</a></div></div></div>' : `<div class="card"><h2>Antrean pemeriksaan guru</h2><div class="sub">Batas periksa ${esc(S.set.batas_periksa_hari || 3)} hari. Merah berarti terlambat.</div><div class="rows">${r.antreanGuru.length ? r.antreanGuru.map(g => `<div><span class="mini">${esc(inisial(g.guru))}</span><span><b>${esc(g.guru)}</b><small>${esc(g.mapel)}</small></span><span class="st ${g.lewat ? 's-red' : 's-or'}">${g.jumlah} tugas · ${g.terlama} hari</span></div>`).join('') : kosong('Tidak ada antrean. Semua tugas sudah dinilai.')}</div></div>`}
   </div>
   <div class="g2">
     <div class="card"><h2>Guru tidak masuk hari ini</h2><div class="sub">Dari jurnal ketua kelas</div><div class="rows">${r.guruAbsen.map(j => `<div><span class="num">${esc(j.jam)}</span><span><b>${esc(j.guru)}</b><small>${esc(j.mapel)} · ${esc(j.kelas)}</small></span><span class="st s-red">Tidak masuk</span></div>`).join('') || kosong('Belum ada laporan guru tidak masuk')}</div></div>
@@ -406,7 +409,7 @@ async function vLayarQR(el) {
   putarQR($('#qrk'), s => $('#qsesi').textContent = s || '-', $('#qsisa'));
 }
 function layarPenuh(app) {
-  if (!isStaf()) { location.hash = '#/beranda'; return; }
+  if (!isAbsen()) { location.hash = '#/beranda'; return; }
   app.innerHTML = `<div class="layar-penuh"><img src="${LOGO}" alt="" style="width:54px"><h1 id="lj">Pindai untuk absen</h1><div class="jam" id="ljam"></div><div id="lqr" style="width:100%"></div><div class="cd" style="font-size:22px;font-weight:700">QR berganti dalam <b id="lsisa" style="color:var(--or2)">-</b> detik</div><p class="muted">Buka kamera HP, arahkan ke QR, lalu ikuti langkah di HP. <a href="#/absen/qr">Kembali</a></p></div>`;
   const jam = () => { const d = new Date(); $('#ljam').textContent = pad(d.getHours()) + ':' + pad(d.getMinutes()); S.timer.push(setTimeout(jam, 15000)); };
   jam();
@@ -642,7 +645,7 @@ async function vJurnal(el) {
   const wadah = $('#kk') || el;
   wadah.innerHTML = memuat();
   const r = await api('jadwalHariIni', { kelas: kelas });
-  const bisa = ['ketua', 'admin', 'coadmin'].includes(S.user.peran);
+  const bisa = ['ketua', 'admin', 'coadmin', 'operator'].includes(S.user.peran);
   const ST = [['Masuk', 'Masuk'], ['Tugas saja', 'Tugas'], ['Tidak masuk', 'Tidak']];
   wadah.innerHTML = `${S.user.peran === 'ketua' ? `<h1 style="font-size:24px">Jurnal guru</h1><p class="muted">${HARI[new Date().getDay()]}, ${tglID(r.tanggal)} · ${esc(r.kelas)}</p>` : ''}
   <div class="card"><div class="rows">${r.jadwal.map((j, i) => `<div><span class="num">${esc(j.jam)}</span><span><b>${esc(j.mapel)}</b><small>${esc(j.guru)}</small></span><div class="seg" data-i="${i}">${ST.map(s => `<button class="${s[1]} ${j.status === s[0] ? 'on' : ''}" data-s="${s[0]}" ${bisa ? '' : 'disabled'}>${s[0]}</button>`).join('')}</div></div>`).join('') || kosong('Jadwal hari ini kosong. Kapro mengisi jadwal di menu Data, Kelas & jadwal.')}</div>
@@ -718,7 +721,7 @@ function sertifikatHTML(c, R) {
 async function vPengguna(el) {
   const [r, kls] = await Promise.all([api('pengguna', {}), daftarKelas()]);
   const hitung = p => r.pengguna.filter(x => x.peran === p).length;
-  el.innerHTML = `<div class="hd"><div><h1>Pengguna</h1><p>${hitung('siswa') + hitung('ketua')} siswa, ${hitung('guru')} guru, ${hitung('coadmin')} co-admin, ${hitung('admin')} admin</p></div><div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn g" id="bimpor">Impor dari Excel</button><button class="btn" id="bbaru">Tambah pengguna</button></div></div>
+  el.innerHTML = `<div class="hd"><div><h1>Pengguna</h1><p>${hitung('siswa') + hitung('ketua')} siswa, ${hitung('guru')} guru, ${hitung('coadmin')} co-admin, ${hitung('operator')} operator, ${hitung('admin')} admin</p></div><div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn g" id="bimpor">Impor dari Excel</button><button class="btn" id="bbaru">Tambah pengguna</button></div></div>
   <div class="card mb"><div class="frow"><label class="f">Cari nama atau ID<input class="inp" id="cari"></label><label class="f">Peran<select class="inp" id="fper">${opsi(Object.keys(PERAN_NAMA).map(k => ({ v: k, l: PERAN_NAMA[k] })), '', 'Semua peran')}</select></label><label class="f">Kelas<select class="inp" id="fkls">${opsi(kls.map(k => k.kelas), '', 'Semua kelas')}</select></label></div></div>
   <div class="card scroll"><table class="stack"><thead><tr><th>Nama</th><th>ID / NISN</th><th>Peran</th><th>Kelas</th><th>Verifikasi</th><th></th></tr></thead><tbody id="tp"></tbody></table></div>`;
   const tampil = () => {
@@ -735,7 +738,7 @@ async function vPengguna(el) {
 function formPengguna(u, kls) {
   const baru = !u; u = u || { peran: 'siswa', aktif: 'ya' };
   const adm = S.user.peran === 'admin';
-  const peran = Object.keys(PERAN_NAMA).filter(p => adm || !STAF.includes(p));
+  const peran = Object.keys(PERAN_NAMA).filter(p => adm || !ABSEN.includes(p));
   const d = modal(`<form id="fu"><h2>${baru ? 'Tambah pengguna' : 'Ubah ' + esc(u.nama)}</h2><div class="sub">${baru ? 'PIN acak dibuat otomatis dan ditampilkan sekali.' : 'ID tidak dapat diubah.'}</div>
     <div class="frow"><label class="f">ID / NISN<input class="inp" name="uid" required value="${esc(u.id || '')}" ${baru ? '' : 'readonly'}></label><label class="f">Nama lengkap<input class="inp" name="nama" required value="${esc(u.nama || '')}"></label></div>
     <div class="frow"><label class="f">Peran<select class="inp" name="peran">${opsi(peran.map(p => ({ v: p, l: PERAN_NAMA[p] })), u.peran)}</select></label><label class="f">Kelas (untuk siswa dan ketua)<select class="inp" name="kelas">${opsi(kls.map(k => k.kelas), u.kelas, '-')}</select></label></div>
@@ -762,7 +765,7 @@ function tampilPIN(akun) {
   $('#sls', d).onclick = () => { tutupModal(); rute(); };
 }
 function imporPengguna() {
-  const d = modal(`<h2>Impor pengguna dari Excel</h2><div class="sub">Salin kolom dari Excel atau Google Sheets dengan urutan: <b>ID/NISN, Nama, Peran, Kelas, Wali kelas</b>. Peran diisi: siswa, ketua, guru, coadmin. Baris judul boleh ikut, akan dilewati.</div>
+  const d = modal(`<h2>Impor pengguna dari Excel</h2><div class="sub">Salin kolom dari Excel atau Google Sheets dengan urutan: <b>ID/NISN, Nama, Peran, Kelas, Wali kelas</b>. Peran diisi: siswa, ketua, guru, operator, coadmin. Baris judul boleh ikut, akan dilewati.</div>
     <div class="code" style="margin-bottom:10px">0081234567	Maria Rahanra	siswa	X RPL 1
 0081234568	Yosef Ohoiwutun	ketua	X RPL 1
 G001	Bapak Agus Renyaan	guru		X RPL 1</div>
@@ -865,7 +868,7 @@ async function vProfil(el) {
   ${sis ? `<div class="card mb"><h2>Verifikasi absen</h2><div class="sub">Daftarkan sekali di HP-mu sendiri. Bila ganti HP, minta Kapro mereset.</div>
     <div class="tgl"><span><b>Sidik jari</b><small>${u.passkey ? 'Sudah terdaftar' : 'Belum terdaftar'}</small></span>${u.passkey ? '<span class="st s-ok">Aktif</span>' : '<button class="btn k" id="dsidik">Daftarkan</button>'}</div>
     <div class="tgl"><span><b>Wajah</b><small>${u.wajah ? 'Sudah terdaftar' : 'Belum terdaftar'}</small></span>${u.wajah ? '<span class="st s-ok">Aktif</span>' : '<button class="btn k" id="dwajah">Daftarkan</button>'}</div>
-    <p class="muted small">Data wajah disimpan sebagai deretan angka, bukan foto. Sidik jari tidak pernah keluar dari HP-mu.</p></div>` : `<div class="card mb"><h2>Tentang akun ini</h2><p class="muted">${u.peran === 'admin' ? 'Sebagai Kapro, Anda dapat membuka semua menu, termasuk Data & pengaturan.' : u.peran === 'coadmin' ? 'Sebagai co-admin, Anda membantu Kapro mengelola data, absen, dan LMS.' : 'Anda dapat memeriksa tugas mapel Anda' + (u.wali_kelas ? ' dan mengelola kehadiran kelas ' + esc(u.wali_kelas) : '') + '.'}</p></div>`}</div>`;
+    <p class="muted small">Data wajah disimpan sebagai deretan angka, bukan foto. Sidik jari tidak pernah keluar dari HP-mu.</p></div>` : `<div class="card mb"><h2>Tentang akun ini</h2><p class="muted">${u.peran === 'admin' ? 'Sebagai Kapro, Anda dapat membuka semua menu, termasuk Data & pengaturan.' : u.peran === 'coadmin' ? 'Sebagai co-admin, Anda membantu Kapro mengelola data, absen, dan LMS.' : u.peran === 'operator' ? 'Sebagai operator, Anda membantu Kapro mengurus Absen Siswa (layar QR, absen hari ini, rekap, koreksi, reset sidik jari/wajah) serta jurnal dan catatan kelas. Menu LMS dan Data tidak tersedia untuk akun ini.' : 'Anda dapat memeriksa tugas mapel Anda' + (u.wali_kelas ? ' dan mengelola kehadiran kelas ' + esc(u.wali_kelas) : '') + '.'}</p></div>`}</div>`;
   $('#gpin').onclick = () => gantiPin(false);
   $('#klr').onclick = () => keluar();
   if ($('#dsidik')) $('#dsidik').onclick = e => sibuk(e.target, async () => { await daftarSidik(); toast('Sidik jari terdaftar'); rute(); });
