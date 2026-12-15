@@ -131,6 +131,130 @@ function cetak(html, landscape) {
   const imgs = $$('img', el).map(i => i.complete ? Promise.resolve() : new Promise(r => { i.onload = i.onerror = r; }));
   Promise.race([Promise.all(imgs), new Promise(r => setTimeout(r, 2500))]).then(() => setTimeout(() => window.print(), 150));
 }
+// ===================================================================
+// EXCEL (.xlsx) TANPA PUSTAKA LUAR: unduh format/data dan baca berkas impor
+// ===================================================================
+const CRC_T = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
+function crc32(b) { let c = 0xFFFFFFFF; for (let i = 0; i < b.length; i++) c = CRC_T[(c ^ b[i]) & 255] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; }
+/** Zip tanpa kompresi (cukup untuk xlsx kecil). berkas: [[nama, teks]] */
+function buatZip(berkas) {
+  const enc = new TextEncoder(), lokal = [], pusat = []; let off = 0;
+  berkas.forEach(([nama, isi]) => {
+    const n = enc.encode(nama), d = enc.encode(isi), c = crc32(d);
+    const h = new DataView(new ArrayBuffer(30));
+    h.setUint32(0, 0x04034b50, true); h.setUint16(4, 20, true); h.setUint16(6, 0x0800, true); h.setUint32(14, c, true); h.setUint32(18, d.length, true); h.setUint32(22, d.length, true); h.setUint16(26, n.length, true);
+    lokal.push(new Uint8Array(h.buffer), n, d);
+    const p = new DataView(new ArrayBuffer(46));
+    p.setUint32(0, 0x02014b50, true); p.setUint16(4, 20, true); p.setUint16(6, 20, true); p.setUint16(8, 0x0800, true); p.setUint32(16, c, true); p.setUint32(20, d.length, true); p.setUint32(24, d.length, true); p.setUint16(28, n.length, true); p.setUint32(42, off, true);
+    pusat.push(new Uint8Array(p.buffer), n);
+    off += 30 + n.length + d.length;
+  });
+  const ukPusat = pusat.reduce((a, x) => a + x.length, 0), e = new DataView(new ArrayBuffer(22));
+  e.setUint32(0, 0x06054b50, true); e.setUint16(8, berkas.length, true); e.setUint16(10, berkas.length, true); e.setUint32(12, ukPusat, true); e.setUint32(16, off, true);
+  return new Blob([...lokal, ...pusat, new Uint8Array(e.buffer)], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+}
+const xmlEsc = v => String(v == null ? '' : v).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])).replace(/[\x00-\x08\x0B\x0C\x0E-\x1F]/g, '');
+function kolomHuruf(i) { let s = ''; i++; while (i) { const m = (i - 1) % 26; s = String.fromCharCode(65 + m) + s; i = Math.floor((i - 1) / 26); } return s; }
+/**
+ * Membuat berkas .xlsx. lembar: [{ nama, baris: [[...]], lebar: [..] }]. Baris pertama ditebalkan (judul kolom).
+ * Sel teks disimpan sebagai teks (angka JS tetap angka) dan kolom diformat teks, sehingga NISN 008... tidak kehilangan angka nol.
+ */
+function buatXlsx(lembar) {
+  const ns = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main', nr = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
+  const sheet = l => {
+    const lebar = l.lebar || (l.baris[0] || []).map((_, i) => Math.min(45, Math.max(10, ...l.baris.map(r => String(r[i] == null ? '' : r[i]).length + 2))));
+    const rows = l.baris.map((r, ri) => `<row r="${ri + 1}">${r.map((v, ci) => v === '' || v == null ? '' : typeof v === 'number' && isFinite(v) ? `<c r="${kolomHuruf(ci)}${ri + 1}"><v>${v}</v></c>` : `<c r="${kolomHuruf(ci)}${ri + 1}" t="inlineStr" s="${ri === 0 && l.judul !== false ? 1 : 2}"><is><t xml:space="preserve">${xmlEsc(v)}</t></is></c>`).join('')}</row>`).join('');
+    return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="${ns}" xmlns:r="${nr}">${l.judul !== false ? '<sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>' : ''}<cols>${lebar.map((w, i) => `<col min="${i + 1}" max="${i + 1}" width="${w}" style="2" customWidth="1"/>`).join('')}</cols><sheetData>${rows}</sheetData></worksheet>`;
+  };
+  const f = [
+    ['[Content_Types].xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>${lembar.map((_, i) => `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`).join('')}</Types>`],
+    ['_rels/.rels', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="${nr}/officeDocument" Target="xl/workbook.xml"/></Relationships>`],
+    ['xl/workbook.xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="${ns}" xmlns:r="${nr}"><sheets>${lembar.map((l, i) => `<sheet name="${xmlEsc(String(l.nama).replace(/[\\/?*[\]:]/g, ' ').slice(0, 31))}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`).join('')}</sheets></workbook>`],
+    ['xl/_rels/workbook.xml.rels', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${lembar.map((_, i) => `<Relationship Id="rId${i + 1}" Type="${nr}/worksheet" Target="worksheets/sheet${i + 1}.xml"/>`).join('')}<Relationship Id="rId${lembar.length + 1}" Type="${nr}/styles" Target="styles.xml"/></Relationships>`],
+    ['xl/styles.xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="${ns}"><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><color rgb="FFFFFFFF"/><name val="Calibri"/></font></fonts><fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FFF28C28"/><bgColor indexed="64"/></patternFill></fill></fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="3"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="49" fontId="1" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1" applyNumberFormat="1"/><xf numFmtId="49" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`]
+  ];
+  lembar.forEach((l, i) => f.push([`xl/worksheets/sheet${i + 1}.xml`, sheet(l)]));
+  return buatZip(f);
+}
+function unduhBlob(blob, nama) {
+  const url = URL.createObjectURL(blob), a = document.createElement('a');
+  a.href = url; a.download = nama; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 4000);
+  toast('Berkas ' + nama + ' diunduh. Cek folder Unduhan (Downloads).');
+}
+function unduhExcel(nama, lembar) { unduhBlob(buatXlsx(lembar), nama.replace(/[\\/:*?"<>|]+/g, '-') + '.xlsx'); }
+
+/** Membaca lembar pertama berkas .xlsx atau .csv menjadi baris (array teks). */
+async function bacaExcel(file) {
+  if (!file) return [];
+  if (/\.(csv|txt|tsv)$/i.test(file.name)) {
+    const t = await file.text(), garis = t.replace(/^﻿/, '').split(/\r?\n/).filter(l => l.trim() && !/^sep=/i.test(l));
+    const sep = (garis[0] || '').includes('\t') ? '\t' : (garis[0] || '').split(';').length >= (garis[0] || '').split(',').length ? ';' : ',';
+    return garis.map(l => l.split(sep).map(x => x.trim().replace(/^"(.*)"$/, '$1')));
+  }
+  if (!/\.xlsx$/i.test(file.name)) throw new Error('Pilih berkas Excel .xlsx (atau .csv). Berkas .xls lama: buka di Excel lalu Simpan Sebagai .xlsx.');
+  const buf = new Uint8Array(await file.arrayBuffer()), dv = new DataView(buf.buffer, buf.byteOffset, buf.byteLength);
+  let e = -1; for (let i = buf.length - 22; i >= Math.max(0, buf.length - 66000); i--) if (dv.getUint32(i, true) === 0x06054b50) { e = i; break; }
+  if (e < 0) throw new Error('Berkas Excel rusak atau bukan .xlsx');
+  const isi = {}, dec = new TextDecoder();
+  let p = dv.getUint32(e + 16, true);
+  for (let k = 0, n = dv.getUint16(e + 10, true); k < n; k++) {
+    const metode = dv.getUint16(p + 10, true), uk = dv.getUint32(p + 20, true), ln = dv.getUint16(p + 28, true), lx = dv.getUint16(p + 30, true), lc = dv.getUint16(p + 32, true), off = dv.getUint32(p + 42, true);
+    const nama = dec.decode(buf.subarray(p + 46, p + 46 + ln));
+    isi[nama] = { metode, uk, off };
+    p += 46 + ln + lx + lc;
+  }
+  const ambil = async nama => {
+    const x = isi[nama]; if (!x) return '';
+    const mulai = x.off + 30 + dv.getUint16(x.off + 26, true) + dv.getUint16(x.off + 28, true), data = buf.subarray(mulai, mulai + x.uk);
+    if (x.metode === 0) return dec.decode(data);
+    if (typeof DecompressionStream === 'undefined') throw new Error('Browser ini belum bisa membaca Excel. Pakai Chrome/Edge terbaru, atau salin-tempel isi Excel.');
+    return await new Response(new Blob([data]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).text();
+  };
+  const xml = t => new DOMParser().parseFromString(t, 'application/xml');
+  const tag = (el, n) => Array.from(el.getElementsByTagName(n));
+  const teksDari = el => tag(el, 't').map(t => t.textContent).join('');
+  const ss = tag(xml(await ambil('xl/sharedStrings.xml') || '<sst/>'), 'si').map(teksDari);
+  // lembar pertama menurut urutan di workbook
+  let jalur = 'xl/worksheets/sheet1.xml';
+  try {
+    const wb = xml(await ambil('xl/workbook.xml')), rel = xml(await ambil('xl/_rels/workbook.xml.rels'));
+    const s1 = tag(wb, 'sheet')[0], rid = s1 && (s1.getAttribute('r:id') || s1.getAttributeNS('http://schemas.openxmlformats.org/officeDocument/2006/relationships', 'id'));
+    const r = tag(rel, 'Relationship').find(x => x.getAttribute('Id') === rid);
+    if (r) { const tg = r.getAttribute('Target').replace(/^\//, ''); jalur = tg.startsWith('xl/') ? tg : 'xl/' + tg; }
+  } catch (er) { }
+  const sh = xml(await ambil(jalur));
+  return tag(sh, 'row').map(row => {
+    const out = [];
+    tag(row, 'c').forEach((c, i) => {
+      const ref = c.getAttribute('r') || '', huruf = (ref.match(/^[A-Z]+/) || [''])[0];
+      const col = huruf ? huruf.split('').reduce((a, h) => a * 26 + h.charCodeAt(0) - 64, 0) - 1 : i;
+      const t = c.getAttribute('t'), v = tag(c, 'v')[0];
+      let val = t === 's' ? ss[+(v ? v.textContent : 0)] : t === 'inlineStr' ? teksDari(c) : v ? v.textContent : '';
+      if (!t && /^-?\d+(\.\d+)?(E[+-]?\d+)?$/i.test(val)) { const num = Number(val); if (Number.isInteger(num)) val = String(num); }
+      out[col] = String(val == null ? '' : val).trim();
+    });
+    for (let i = 0; i < out.length; i++) if (out[i] == null) out[i] = '';
+    return out;
+  }).filter(r => r.some(x => x));
+}
+/** Tombol "Pilih berkas Excel" di dialog impor: isi berkas dituang ke kotak tempel sebagai baris bertab. */
+function kotakBerkasImpor(id) {
+  return `<label class="btn g k" for="${id}" style="cursor:pointer">Pilih berkas Excel (.xlsx)</label><input type="file" id="${id}" accept=".xlsx,.csv" style="display:none">`;
+}
+function pasangBerkasImpor(id, tx) {
+  const inp = $('#' + id); if (!inp) return;
+  inp.onchange = async () => {
+    try {
+      const b = await bacaExcel(inp.files[0]);
+      if (!b.length) throw new Error('Berkas kosong');
+      const t = $(tx); t.value = b.map(r => r.join('\t')).join('\n'); t.dispatchEvent(new Event('input'));
+      toast(b.length + ' baris dibaca dari ' + inp.files[0].name + '. Periksa, lalu klik Impor.');
+    } catch (e) { gagal(e); }
+    inp.value = '';
+  };
+}
+
 function kop(s) {
   s = s || {};
   return `<div class="kop"><img src="${LOGO}" alt=""><div><b>${esc(s.nama_sekolah || 'SMK Siwa Lima St. Josep Langgur')}</b><small>Program Keahlian Rekayasa Perangkat Lunak dan Teknik Jaringan Komputer dan Telekomunikasi</small><small>${esc(s.alamat_sekolah || '')}</small></div></div>`;
@@ -452,13 +576,19 @@ async function vRekap(el) {
     R = await api('rekap', { kelas: $('#pk').value, bulan: $('#pb').value });
     const w = R.siswa.filter(s => s.peringatan.length);
     $('#rk').innerHTML = `${w.length ? `<div class="alarm" role="alert"><h2>Peringatan keras: ${w.length} siswa</h2><small>Melewati batas semester: sakit, izin, atau alpa lebih dari ${R.batas.A} kali, bolos lebih dari ${R.batas.B} kali.</small>${w.map(s => `<div class="ar"><span><b>${esc(s.nama)}</b><small>${esc(s.peringatan.join(', '))}</small></span><button class="btn r k" data-surat="${esc(s.id)}">Unduh surat panggilan</button></div>`).join('')}${w.length > 1 ? '<div class="ar"><span></span><button class="btn g k" id="semuaSurat">Unduh semua surat</button></div>' : ''}</div>` : ''}
-    <div class="card mb"><div class="ch"><div><h2>${esc(R.kelas)} · ${blnID(R.bulan)}</h2><div class="sub">H hadir, S sakit, I izin, A alpa, B bolos (tidak absen pulang), T hanya absen pulang</div></div><div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn g k" id="crekap">Cetak rekap kelas</button><button class="btn k" id="crapor">Cetak rapor bulanan siswa</button></div></div>
+    <div class="card mb"><div class="ch"><div><h2>${esc(R.kelas)} · ${blnID(R.bulan)}</h2><div class="sub">H hadir, S sakit, I izin, A alpa, B bolos (tidak absen pulang), T hanya absen pulang</div></div><div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn g k" id="xrekap">Unduh Excel</button><button class="btn g k" id="crekap">Cetak rekap kelas</button><button class="btn k" id="crapor">Cetak rapor bulanan siswa</button></div></div>
     <div class="scroll"><table><thead><tr><th>Nama</th>${R.tanggal.map(t => `<th class="c">${+t.slice(8)}</th>`).join('')}<th class="c">S</th><th class="c">I</th><th class="c">A</th><th class="c">B</th><th class="c">% smt</th></tr></thead>
     <tbody>${R.siswa.map(s => `<tr><td style="white-space:nowrap"><b>${esc(s.nama)}</b>${s.sikap ? ` <span class="st s-or" title="Catatan sikap">${s.sikap} catatan</span>` : ''}</td>${R.tanggal.map(t => { const v = s.bulan[t] || '-'; return `<td class="c ${R.bisaKoreksi ? 'k' : ''}" data-n="${esc(s.id)}" data-t="${t}"><span class="c1 ${WARNA[v]}" title="${ARTI[v]}">${v}</span></td>`; }).join('')}
       <td class="c">${s.semester.S}</td><td class="c">${s.semester.I}</td><td class="c ${s.semester.A > R.batas.A ? 'red' : ''}">${s.semester.A}</td><td class="c ${s.semester.B > R.batas.B ? 'red' : ''}">${s.semester.B}</td><td class="c"><b>${s.semester.persen}%</b></td></tr>`).join('') || `<tr><td colspan="9">${kosong('Belum ada siswa')}</td></tr>`}</tbody></table></div>${R.tanggal.length ? '' : kosong('Belum ada hari sekolah di bulan ini')}</div>`;
     $$('[data-surat]').forEach(b => b.onclick = () => cetak(suratPanggilan(R.siswa.find(s => s.id === b.dataset.surat), R)));
     if ($('#semuaSurat')) $('#semuaSurat').onclick = () => cetak(w.map(s => suratPanggilan(s, R)).join(''));
     $('#crekap').onclick = () => cetak(rekapKelasHTML(R), true);
+    $('#xrekap').onclick = () => {
+      const hit = s => { const c = { H: 0, T: 0, S: 0, I: 0, A: 0, B: 0 }; R.tanggal.forEach(t => { const v = s.bulan[t]; if (c[v] != null) c[v]++; }); return c; };
+      unduhExcel('Rekap kehadiran ' + R.kelas + ' ' + R.bulan, [{ nama: 'Rekap ' + R.bulan, baris: [['No', 'NISN', 'Nama'].concat(R.tanggal.map(t => String(+t.slice(8))), ['H', 'T', 'S', 'I', 'A', 'B', 'Smt S', 'Smt I', 'Smt A', 'Smt B', '% smt', 'Catatan sikap', 'Peringatan'])]
+        .concat(R.siswa.map((s, i) => { const c = hit(s); return [i + 1, s.id, s.nama].concat(R.tanggal.map(t => s.bulan[t] || ''), [c.H, c.T, c.S, c.I, c.A, c.B, s.semester.S, s.semester.I, s.semester.A, s.semester.B, s.semester.persen + '%', s.sikap || '', s.peringatan.join(', ')]); })),
+        lebar: [5, 14, 30].concat(R.tanggal.map(() => 4), [5, 5, 5, 5, 5, 5, 7, 7, 7, 7, 8, 12, 40]) }]);
+    };
     $('#crapor').onclick = () => cetak(R.siswa.map(s => raporHTML(s, R)).join(''));
     if (R.bisaKoreksi) $$('td.k').forEach(td => td.onclick = () => koreksi(td.dataset.n, td.dataset.t));
   };
@@ -659,14 +789,37 @@ async function vJurnal(el) {
   const ST = [['Masuk', 'Masuk'], ['Tugas saja', 'Tugas'], ['Tidak masuk', 'Tidak']];
   wadah.innerHTML = `${S.user.peran === 'ketua' ? `<h1 style="font-size:24px">Jurnal guru</h1><p class="muted">${HARI[new Date().getDay()]}, ${tglID(r.tanggal)} · ${esc(r.kelas)}</p>` : ''}
   <div class="card"><div class="rows">${r.jadwal.map((j, i) => `<div><span class="num">${esc(j.jam)}</span><span><b>${esc(j.mapel)}</b><small>${esc(j.guru)}</small></span><div class="seg" data-i="${i}">${ST.map(s => `<button class="${s[1]} ${j.status === s[0] ? 'on' : ''}" data-s="${s[0]}" ${bisa ? '' : 'disabled'}>${s[0]}</button>`).join('')}</div></div>`).join('') || kosong('Jadwal hari ini kosong. Kapro mengisi jadwal di menu Data, Kelas & jadwal.')}</div>
-  ${bisa && r.jadwal.length ? '<button class="btn" id="sjurnal" style="margin-top:14px;width:100%">Simpan jurnal</button>' : ''}${bisa ? '' : '<p class="muted small">Jurnal diisi oleh ketua kelas. Halaman ini hanya untuk melihat.</p>'}</div>`;
+  ${bisa && r.jadwal.length ? '<button class="btn" id="sjurnal" style="margin-top:14px;width:100%">Simpan jurnal</button>' : ''}${bisa ? '' : '<p class="muted small">Jurnal diisi oleh ketua kelas. Halaman ini hanya untuk melihat.</p>'}</div>
+  ${S.user.peran !== 'ketua' ? '<div class="card" style="margin-top:14px"><div class="ch"><div><h2>Unduh jurnal</h2><div class="sub">Rekap jurnal guru per rentang tanggal dalam berkas Excel</div></div><button class="btn g k" id="ujurnal">Unduh jurnal</button></div></div>' : ''}`;
   const pilih = {};
   r.jadwal.forEach((j, i) => { if (j.status) pilih[i] = j.status; });
   $$('.seg[data-i] button', wadah).forEach(b => b.onclick = () => { const s = b.parentNode; pilih[s.dataset.i] = b.dataset.s; $$('button', s).forEach(x => x.classList.toggle('on', x === b)); });
+  if ($('#ujurnal')) $('#ujurnal').onclick = () => unduhJurnal(kelas);
   if ($('#sjurnal')) $('#sjurnal').onclick = e => sibuk(e.target, async () => {
     const items = Object.keys(pilih).map(i => Object.assign({}, r.jadwal[i], { status: pilih[i] }));
     if (!items.length) throw new Error('Pilih status minimal satu jam pelajaran');
     await api('jurnalSimpan', { kelas: kelas, items: items }); toast('Jurnal tersimpan. Terima kasih!');
+  });
+}
+function unduhJurnal(kelas) {
+  const semua = ABSEN.includes(S.user.peran), h = hariIni();
+  const d = modal(`<h2>Unduh jurnal guru</h2><div class="sub">Hasilnya berkas Excel: lembar rincian per jam dan lembar ringkasan per guru.</div>
+    ${semua ? `<label class="f">Kelas<select class="inp" id="ujk">${opsi((S.kelas || []).map(k => k.kelas), kelas, 'Semua kelas')}</select></label>` : `<p>Kelas: <b>${esc(S.user.wali_kelas || kelas)}</b></p>`}
+    <div class="frow"><label class="f">Dari tanggal<input type="date" class="inp" id="ujd" value="${h.slice(0, 8)}01"></label><label class="f">Sampai tanggal<input type="date" class="inp" id="ujs" value="${h}"></label></div>
+    <div style="display:flex;gap:8px"><button class="btn" id="ujok">Unduh</button><button class="btn g" data-tutup>Batal</button></div>`);
+  $('#ujok', d).onclick = e => sibuk(e.target, async () => {
+    const k = semua ? $('#ujk').value : '', dari = $('#ujd').value, sampai = $('#ujs').value;
+    if (dari && sampai && dari > sampai) throw new Error('Tanggal "dari" harus sebelum "sampai"');
+    const r = await api('jurnalUnduh', { kelas: k, dari: dari, sampai: sampai });
+    if (!r.jurnal.length) throw new Error('Tidak ada jurnal pada rentang itu');
+    const rk = {};
+    r.jurnal.forEach(j => { const g = rk[j.guru + '|' + j.mapel] = rk[j.guru + '|' + j.mapel] || { guru: j.guru, mapel: j.mapel, kelas: {}, M: 0, T: 0, X: 0 }; g.kelas[j.kelas] = 1; g[j.status === 'Masuk' ? 'M' : j.status === 'Tugas saja' ? 'T' : 'X']++; });
+    const ring = Object.values(rk).sort((a, b) => a.guru < b.guru ? -1 : a.guru > b.guru ? 1 : a.mapel < b.mapel ? -1 : 1);
+    unduhExcel('Jurnal guru ' + (r.kelas || 'semua kelas') + ' ' + dari + ' sd ' + sampai, [
+      { nama: 'Rincian', baris: [['Tanggal', 'Hari', 'Kelas', 'Jam ke', 'Mapel', 'Guru', 'Status', 'Diisi oleh', 'Waktu isi']].concat(r.jurnal.map(j => [j.tanggal, HARI[new Date(j.tanggal + 'T12:00:00').getDay()] || '', j.kelas, j.jam, j.mapel, j.guru, j.status, j.oleh, j.waktu])) },
+      { nama: 'Ringkasan per guru', baris: [['Guru', 'Mapel', 'Kelas', 'Masuk (jam)', 'Tugas saja (jam)', 'Tidak masuk (jam)', '% masuk']].concat(ring.map(g => { const t = g.M + g.T + g.X; return [g.guru, g.mapel, Object.keys(g.kelas).sort().join(', '), g.M, g.T, g.X, t ? Math.round(g.M / t * 100) + '%' : '']; })) }
+    ]);
+    tutupModal();
   });
 }
 async function vCatatan(el) {
@@ -731,9 +884,13 @@ function sertifikatHTML(c, R) {
 async function vPengguna(el) {
   const [r, kls] = await Promise.all([api('pengguna', {}), daftarKelas()]);
   const hitung = p => r.pengguna.filter(x => x.peran === p).length;
-  el.innerHTML = `<div class="hd"><div><h1>Pengguna</h1><p>${hitung('siswa') + hitung('ketua')} siswa, ${hitung('guru')} guru, ${hitung('coadmin')} co-admin, ${hitung('operator')} operator, ${hitung('admin')} admin</p></div><div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn g" id="bimpor">Impor dari Excel</button><button class="btn" id="bbaru">Tambah pengguna</button></div></div>
+  el.innerHTML = `<div class="hd"><div><h1>Pengguna</h1><p>${hitung('siswa') + hitung('ketua')} siswa, ${hitung('guru')} guru, ${hitung('coadmin')} co-admin, ${hitung('operator')} operator, ${hitung('admin')} admin</p></div><div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn g" id="bformat">Unduh format</button><button class="btn g" id="bunduhp">Unduh daftar</button><button class="btn g" id="bimpor">Impor dari Excel</button><button class="btn" id="bbaru">Tambah pengguna</button></div></div>
   <div class="card mb"><div class="frow"><label class="f">Cari nama atau ID<input class="inp" id="cari"></label><label class="f">Peran<select class="inp" id="fper">${opsi(Object.keys(PERAN_NAMA).map(k => ({ v: k, l: PERAN_NAMA[k] })), '', 'Semua peran')}</select></label><label class="f">Kelas<select class="inp" id="fkls">${opsi(kls.map(k => k.kelas), '', 'Semua kelas')}</select></label></div></div>
   <div class="card scroll"><table class="stack"><thead><tr><th>Nama</th><th>ID / NISN</th><th>Peran</th><th>Kelas</th><th>Verifikasi</th><th></th></tr></thead><tbody id="tp"></tbody></table></div>`;
+  const saring = () => {
+    const q = $('#cari').value.toLowerCase(), p = $('#fper').value, k = $('#fkls').value;
+    return r.pengguna.filter(u => (!q || (u.nama + ' ' + u.id).toLowerCase().includes(q)) && (!p || u.peran === p) && (!k || u.kelas === k || u.wali_kelas === k));
+  };
   const tampil = () => {
     const q = $('#cari').value.toLowerCase(), p = $('#fper').value, k = $('#fkls').value;
     const list = r.pengguna.filter(u => (!q || (u.nama + ' ' + u.id).toLowerCase().includes(q)) && (!p || u.peran === p) && (!k || u.kelas === k || u.wali_kelas === k));
@@ -743,7 +900,32 @@ async function vPengguna(el) {
   $('#cari').oninput = $('#fper').onchange = $('#fkls').onchange = tampil;
   tampil();
   $('#bbaru').onclick = () => formPengguna(null, kls);
-  $('#bimpor').onclick = () => imporPengguna();
+  $('#bimpor').onclick = () => imporPengguna(kls);
+  $('#bformat').onclick = () => formatPengguna(kls);
+  $('#bunduhp').onclick = () => {
+    const list = saring(), k = $('#fkls').value, p = $('#fper').value;
+    const ya = v => v ? 'ya' : '';
+    unduhExcel('Daftar pengguna' + (k ? ' ' + k : '') + (p ? ' ' + (PERAN_NAMA[p] || p) : '') + ' ' + hariIni(), [{ nama: 'Pengguna', baris: [['ID/NISN', 'Nama', 'Peran', 'Kelas', 'Wali kelas', 'Aktif', 'Petugas absen wajah', 'Sidik jari', 'Wajah', 'Boleh PIN', 'Telegram']]
+      .concat(list.map(u => [u.id, u.nama, u.peran, u.kelas || '', u.wali_kelas || '', u.aktif === 'ya' ? 'ya' : 'tidak', u.peran === 'ketua' || u.petugas === 'ya' ? 'ya' : '', ya(u.passkey), ya(u.wajah), u.izin_pin === 'ya' ? 'ya' : '', u.telegram || ''])) }]);
+  };
+}
+function formatPengguna(kls) {
+  unduhExcel('Format impor pengguna', [
+    { nama: 'Isi di sini', baris: [['ID/NISN', 'Nama', 'Peran', 'Kelas', 'Wali kelas']], lebar: [16, 34, 12, 14, 14] },
+    { nama: 'Petunjuk', judul: false, lebar: [22, 40, 14, 14, 14], baris: [
+      ['PETUNJUK IMPOR PENGGUNA E-KELAS'], [''],
+      ['1. Isi lembar "Isi di sini" mulai baris 2. Satu baris = satu orang. Jangan ubah urutan kolom.'],
+      ['2. ID/NISN: NISN untuk siswa, kode bebas untuk guru (misal G001). Tidak boleh sama.'],
+      ['3. Peran diisi salah satu: siswa, ketua, guru' + (S.user.peran === 'admin' ? ', operator, coadmin' : '') + '.'],
+      ['4. Kelas: untuk siswa dan ketua kelas. Wali kelas: diisi nama kelas bila guru itu wali kelas.'],
+      ['5. Simpan, lalu di web: Data & pengaturan > Pengguna > Impor dari Excel > Pilih berkas Excel > Impor.'],
+      ['6. PIN tiap akun muncul sekali setelah impor. Langsung cetak kartu akun.'],
+      [''], ['CONTOH'], ['ID/NISN', 'Nama', 'Peran', 'Kelas', 'Wali kelas'],
+      ['0081234567', 'Maria Rahanra', 'siswa', (kls[0] || {}).kelas || 'X RPL 1', ''],
+      ['0081234568', 'Yosef Ohoiwutun', 'ketua', (kls[0] || {}).kelas || 'X RPL 1', ''],
+      ['G001', 'Bapak Agus Renyaan', 'guru', '', (kls[0] || {}).kelas || 'X RPL 1'],
+      [''], ['NAMA KELAS YANG TERDAFTAR']].concat(kls.map(k => [k.kelas])) }
+  ]);
 }
 function formPengguna(u, kls) {
   const baru = !u; u = u || { peran: 'siswa', aktif: 'ya' };
@@ -775,8 +957,9 @@ function tampilPIN(akun) {
   $('#ckartu', d).onclick = () => cetak(`<div class="kartu-akun">${akun.map(a => `<div><b>${esc(a.nama)}</b><br>${esc(PERAN_NAMA[a.peran] || a.peran)}${a.kelas ? ' · ' + esc(a.kelas) : ''}<br>ID: <code>${esc(a.id)}</code><br>PIN: <code>${esc(a.pin)}</code><br><small>${esc(urlWeb())}</small></div>`).join('')}</div>`);
   $('#sls', d).onclick = () => { tutupModal(); rute(); };
 }
-function imporPengguna() {
-  const d = modal(`<h2>Impor pengguna dari Excel</h2><div class="sub">Salin kolom dari Excel atau Google Sheets dengan urutan: <b>ID/NISN, Nama, Peran, Kelas, Wali kelas</b>. Peran diisi: siswa, ketua, guru, operator, coadmin. Baris judul boleh ikut, akan dilewati.</div>
+function imporPengguna(kls) {
+  const d = modal(`<h2>Impor pengguna dari Excel</h2><div class="sub">Unduh format, isi di Excel, lalu pilih berkasnya. Bisa juga salin kolom dari Excel atau Google Sheets dengan urutan: <b>ID/NISN, Nama, Peran, Kelas, Wali kelas</b>. Peran diisi: siswa, ketua, guru, operator, coadmin. Baris judul boleh ikut, akan dilewati.</div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px"><button class="btn g k" id="iformat">Unduh format</button>${kotakBerkasImpor('ifile')}</div>
     <div class="code" style="margin-bottom:10px">0081234567	Maria Rahanra	siswa	X RPL 1
 0081234568	Yosef Ohoiwutun	ketua	X RPL 1
 G001	Bapak Agus Renyaan	guru		X RPL 1</div>
@@ -785,6 +968,8 @@ G001	Bapak Agus Renyaan	guru		X RPL 1</div>
     <div style="display:flex;gap:8px"><button class="btn" id="iok">Impor</button><button class="btn g" data-tutup>Batal</button></div>`, { lebar: true });
   const baca = () => $('#itx').value.split(/\r?\n/).map(l => l.split(/\t|;/).map(x => x.trim())).filter(r => r[0] && r[1] && !/^(id|nisn|no)/i.test(r[0])).map(r => { r[2] = (r[2] || 'siswa').toLowerCase().replace(/[^a-z]/g, ''); if (r[2] === 'coadmin' || r[2] === 'koadmin') r[2] = 'coadmin'; return r; });
   $('#itx').oninput = () => { $('#ihit').textContent = baca().length + ' baris terbaca'; };
+  $('#iformat', d).onclick = () => formatPengguna(kls || S.kelas || []);
+  pasangBerkasImpor('ifile', '#itx');
   $('#iok', d).onclick = e => sibuk(e.target, async () => {
     const b = baca(); if (!b.length) throw new Error('Belum ada baris yang terbaca');
     const r = await api('penggunaImpor', { baris: b }); S.kelas = null;
@@ -794,9 +979,9 @@ G001	Bapak Agus Renyaan	guru		X RPL 1</div>
 }
 async function vKelas(el) {
   const kls = await daftarKelas(true);
-  el.innerHTML = `<div class="hd"><div><h1>Kelas & jadwal</h1><p>${kls.length} rombel. Jadwal dipakai ketua kelas untuk mengisi jurnal guru.</p></div><button class="btn" id="bk">Tambah kelas</button></div>
+  el.innerHTML = `<div class="hd"><div><h1>Kelas & jadwal</h1><p>${kls.length} rombel. Jadwal dipakai ketua kelas untuk mengisi jurnal guru.</p></div><div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn g" id="bfj">Unduh format jadwal</button><button class="btn g" id="buj">Unduh kelas & jadwal</button><button class="btn" id="bk">Tambah kelas</button></div></div>
   <div class="g2"><div class="card"><h2>Daftar kelas</h2><div class="rows">${kls.map(k => `<div><span class="mini">${esc(k.tingkat || '?')}</span><span><b>${esc(k.kelas)}</b><small>${esc(k.jurusan || '')}${k.telegram_wali ? ' · Telegram wali terhubung' : ''}</small></span><button class="btn g k" data-k="${esc(k.kelas)}">Ubah</button></div>`).join('') || kosong('Belum ada kelas')}</div></div>
-  <div class="card"><h2>Jadwal pelajaran</h2><div class="sub">Pilih kelas untuk melihat, atau impor dari Excel untuk mengganti jadwal.</div>${pilihKelasHTML(kls, (kls[0] || {}).kelas)}<div id="jd" style="margin-top:10px"></div><button class="btn g" id="ij" style="margin-top:10px">Impor jadwal dari Excel</button></div></div>`;
+  <div class="card"><h2>Jadwal pelajaran</h2><div class="sub">Pilih kelas untuk melihat, atau impor dari Excel untuk mengganti jadwal.</div>${pilihKelasHTML(kls, (kls[0] || {}).kelas)}<div id="jd" style="margin-top:10px"></div><div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px"><button class="btn g" id="ij">Impor jadwal dari Excel</button><button class="btn g" id="ij2">Unduh format</button></div></div></div>`;
   const form = k => {
     k = k || {};
     const d = modal(`<form id="fk"><h2>${k.kelas ? 'Ubah kelas' : 'Tambah kelas'}</h2>
@@ -809,6 +994,14 @@ async function vKelas(el) {
     if ($('#hk', d)) $('#hk', d).onclick = e => { if (confirm('Hapus kelas ' + k.kelas + '? Data siswa tidak ikut terhapus.')) sibuk(e.target, async () => { await api('kelasSimpan', { kelas: k.kelas, hapus: true }); S.kelas = null; tutupModal(); rute(); }); };
   };
   $('#bk').onclick = () => form();
+  $('#bfj').onclick = $('#ij2').onclick = () => formatJadwal(kls);
+  $('#buj').onclick = e => sibuk(e.target, async () => {
+    const r = await api('jadwal', {}), urut = (a, b) => a.kelas < b.kelas ? -1 : a.kelas > b.kelas ? 1 : (+a.hari - +b.hari) || parseInt(a.jam) - parseInt(b.jam);
+    unduhExcel('Kelas dan jadwal ' + hariIni(), [
+      { nama: 'Jadwal', baris: [['Kelas', 'Hari', 'Jam ke', 'Mapel', 'Nama guru', 'Nama hari']].concat(r.jadwal.slice().sort(urut).map(j => [j.kelas, j.hari, j.jam, j.mapel, j.guru, HARI[+j.hari % 7] || ''])) },
+      { nama: 'Kelas', baris: [['Kelas', 'Jurusan', 'Tingkat', 'Telegram wali']].concat(kls.map(k => [k.kelas, k.jurusan || '', k.tingkat || '', k.telegram_wali || ''])) }
+    ]);
+  });
   $$('[data-k]').forEach(b => b.onclick = () => form(kls.find(k => k.kelas === b.dataset.k)));
   const jadwal = async () => {
     if (!$('#pk').value) { $('#jd').innerHTML = ''; return; }
@@ -819,17 +1012,39 @@ async function vKelas(el) {
   $('#pk').onchange = () => jadwal().catch(gagal);
   jadwal().catch(gagal);
   $('#ij').onclick = () => {
-    const d = modal(`<h2>Impor jadwal</h2><div class="sub">Urutan kolom: <b>Kelas, Hari (1 Senin sampai 6 Sabtu), Jam ke, Mapel, Nama guru</b>. Jadwal lama kelas yang ada di tempelan akan diganti.</div>
+    const d = modal(`<h2>Impor jadwal</h2><div class="sub">Unduh format, isi di Excel, lalu pilih berkasnya (atau salin-tempel). Urutan kolom: <b>Kelas, Hari (1 Senin sampai 6 Sabtu), Jam ke, Mapel, Nama guru</b>. Jadwal lama kelas yang ada di berkas akan diganti.</div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px"><button class="btn g k" id="jformat">Unduh format</button>${kotakBerkasImpor('jfile')}</div>
       <div class="code" style="margin-bottom:10px">X RPL 1	1	1	Pemrograman Web	Bapak Agus Renyaan
 X RPL 1	1	2	Pemrograman Web	Bapak Agus Renyaan
 X RPL 1	1	3	Bahasa Indonesia	Ibu Maria Ngabalin</div>
-      <textarea class="inp" id="jtx" style="min-height:180px"></textarea><div style="display:flex;gap:8px;margin-top:10px"><button class="btn" id="jok">Impor</button><button class="btn g" data-tutup>Batal</button></div>`, { lebar: true });
+      <textarea class="inp" id="jtx" style="min-height:180px" placeholder="Tempel baris dari Excel"></textarea><p class="muted small" id="jhit"></p><div style="display:flex;gap:8px;margin-top:10px"><button class="btn" id="jok">Impor</button><button class="btn g" data-tutup>Batal</button></div>`, { lebar: true });
+    const bacaJ = () => $('#jtx').value.split(/\r?\n/).map(l => l.split(/\t|;/).map(x => x.trim())).filter(r => r[0] && /^\d/.test(r[1] || ''));
+    $('#jtx').oninput = () => { $('#jhit').textContent = bacaJ().length + ' baris jadwal terbaca'; };
+    $('#jformat', d).onclick = () => formatJadwal(kls);
+    pasangBerkasImpor('jfile', '#jtx');
     $('#jok', d).onclick = e => sibuk(e.target, async () => {
-      const b = $('#jtx').value.split(/\r?\n/).map(l => l.split(/\t|;/).map(x => x.trim())).filter(r => r[0] && /^\d/.test(r[1] || ''));
+      const b = bacaJ();
       if (!b.length) throw new Error('Belum ada baris yang terbaca');
       const r = await api('jadwalImpor', { baris: b }); S.kelas = null; tutupModal(); toast(r.jumlah + ' baris jadwal tersimpan'); rute();
     });
   };
+}
+function formatJadwal(kls) {
+  const k1 = (kls[0] || {}).kelas || 'X RPL 1';
+  unduhExcel('Format impor jadwal', [
+    { nama: 'Isi di sini', baris: [['Kelas', 'Hari', 'Jam ke', 'Mapel', 'Nama guru']], lebar: [14, 8, 8, 32, 32] },
+    { nama: 'Petunjuk', judul: false, lebar: [22, 10, 10, 32, 32], baris: [
+      ['PETUNJUK IMPOR JADWAL PELAJARAN E-KELAS'], [''],
+      ['1. Isi lembar "Isi di sini" mulai baris 2. Satu baris = satu jam pelajaran. Jangan ubah urutan kolom.'],
+      ['2. Kelas harus sama persis dengan nama kelas di web (daftar di bawah).'],
+      ['3. Hari diisi angka: 1 Senin, 2 Selasa, 3 Rabu, 4 Kamis, 5 Jumat, 6 Sabtu.'],
+      ['4. Jam ke diisi angka (1, 2, 3, ...). Mapel 2 jam berturut-turut ditulis 2 baris.'],
+      ['5. Jadwal lama kelas yang ada di berkas akan DIGANTI. Kelas lain tidak berubah.'],
+      ['6. Simpan, lalu di web: Data & pengaturan > Kelas & jadwal > Impor jadwal dari Excel > Pilih berkas Excel > Impor.'],
+      [''], ['CONTOH'], ['Kelas', 'Hari', 'Jam ke', 'Mapel', 'Nama guru'],
+      [k1, '1', '1', 'Pemrograman Web', 'Bapak Agus Renyaan'], [k1, '1', '2', 'Pemrograman Web', 'Bapak Agus Renyaan'], [k1, '1', '3', 'Bahasa Indonesia', 'Ibu Maria Ngabalin'],
+      [''], ['NAMA KELAS YANG TERDAFTAR']].concat(kls.map(k => [k.kelas])) }
+  ]);
 }
 async function vBanner(el) {
   const r = await api('banner');
