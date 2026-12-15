@@ -1,4 +1,4 @@
-/* E-Kelas Siwa Lima: tampilan web (GitHub Pages). Data disimpan oleh server Apps Script. */
+/* WEB PROGRAM KEAHLIAN RPL DAN TJKT Siwa Lima: tampilan web (GitHub Pages). Data disimpan oleh server Apps Script. */
 'use strict';
 
 // ===================================================================
@@ -297,7 +297,7 @@ const PILIHAN_PERAN = [
 ];
 function bukaMasuk(peran, judul, lanjut) {
   if (!peran) {
-    const m = modal(`<div class="ch"><div><h2>Masuk ke E-Kelas</h2><div class="sub">Pilih peranmu dulu</div></div><button class="btn g k" data-tutup>Tutup</button></div>
+    const m = modal(`<div class="ch"><div><h2>Masuk ke Web Program Keahlian RPL dan TJKT</h2><div class="sub">Pilih peranmu dulu</div></div><button class="btn g k" data-tutup>Tutup</button></div>
       <div class="lrs">${PILIHAN_PERAN.map(p => `<button data-p="${p[0]}"><i>${p[1]}</i><span><b>${p[2]}</b><small>${p[3]}</small></span></button>`).join('')}</div>`, { tanpaFokus: true });
     $$('[data-p]', m).forEach(b => b.onclick = () => bukaMasuk(b.dataset.p, null, lanjut));
     return;
@@ -371,7 +371,7 @@ function halamanSetup(app) {
 // ===================================================================
 async function berandaPublik(app) {
   const masuk = S.user ? `<a class="btn" href="#/beranda">Buka dasbor</a>` : `<button class="btn" id="bmasuk">Masuk</button>`;
-  app.innerHTML = `<div class="pub"><nav class="pnav"><a class="logo" href="#/publik"><img src="${LOGO}" alt="Logo sekolah"><span>E-KELAS<small>SMK Siwa Lima Langgur</small></span></a>
+  app.innerHTML = `<div class="pub"><nav class="pnav"><a class="logo" href="#/publik"><img src="${LOGO}" alt="Logo sekolah"><span>WEB PROGRAM KEAHLIAN RPL DAN TJKT<small>SMK Siwa Lima Langgur</small></span></a>
     <div class="plinks"><button data-ke="jurusan">Jurusan</button><button data-ke="statistik">Statistik</button><button data-ke="karya">Karya siswa</button></div>${masuk}</nav><div id="isiPub">${memuat()}</div></div>`;
   if ($('#bmasuk')) $('#bmasuk').onclick = () => bukaMasuk();
   $$('[data-ke]').forEach(b => b.onclick = () => { const t = document.getElementById(b.dataset.ke); if (t) t.scrollIntoView({ behavior: 'smooth' }); });
@@ -403,7 +403,7 @@ async function berandaPublik(app) {
   </div></section>
   <section id="karya" class="sec"><h2 class="st2">Karya siswa terbaru</h2>${galeriHTML(r.karya || [])}
   <div class="card cbar"><span><b>Penerima sertifikat kehadiran terbaik</b><small>Semester ini: alpa 0, bolos 0, tanpa catatan sikap</small></span><span class="pill">${r.sertifikat || 0} siswa</span></div></section>
-  <footer class="pfoot"><span><b>${esc(r.sekolah || 'SMK Siwa Lima St. Josep Langgur')}</b><br>Program Keahlian RPL dan TJKT · Langgur, Kabupaten Maluku Tenggara</span><span>E-Kelas Siwa Lima</span></footer>`;
+  <footer class="pfoot"><span><b>${esc(r.sekolah || 'SMK Siwa Lima St. Josep Langgur')}</b><br>Program Keahlian RPL dan TJKT · Langgur, Kabupaten Maluku Tenggara</span><span>Web Program Keahlian RPL dan TJKT Siwa Lima</span></footer>`;
   const ban = $('#ban');
   if (ban && banner.length > 1) {
     let i = 0;
@@ -442,7 +442,7 @@ function halamanStaf(app, p) {
   const m = menu.find(x => x.p === (p[0] || 'beranda')) || menu.find(x => x.p === 'beranda');
   const sub = m.sub ? (m.sub.find(s => s[0] === p[1]) || m.sub[0])[0] : null;
   const u = S.user;
-  app.innerHTML = `<div class="shell"><aside class="sb" aria-label="Menu utama"><a class="logo" href="#/beranda"><img src="${LOGO}" alt=""><span>E-KELAS<small>SMK Siwa Lima Langgur</small></span></a>
+  app.innerHTML = `<div class="shell"><aside class="sb" aria-label="Menu utama"><a class="logo" href="#/beranda"><img src="${LOGO}" alt=""><span>WEB PROGRAM KEAHLIAN RPL DAN TJKT<small>SMK Siwa Lima Langgur</small></span></a>
     <nav class="nav">${menu.map(x => x.grp ? `<div class="grp">${x.grp}</div>` : `<a href="#/${x.p}" class="${x === m ? 'on' : ''}"><i>${x.i}</i>${x.t}</a>`).join('')}</nav>
     <button class="btn g" style="width:100%;margin-top:18px" id="bkeluar">Keluar</button></aside>
     <div class="tirai" id="tirai"></div>
@@ -913,7 +913,7 @@ function formatPengguna(kls) {
   unduhExcel('Format impor pengguna', [
     { nama: 'Isi di sini', baris: [['ID/NISN', 'Nama', 'Peran', 'Kelas', 'Wali kelas']], lebar: [16, 34, 12, 14, 14] },
     { nama: 'Petunjuk', judul: false, lebar: [22, 40, 14, 14, 14], baris: [
-      ['PETUNJUK IMPOR PENGGUNA E-KELAS'], [''],
+      ['PETUNJUK IMPOR PENGGUNA WEB PROGRAM KEAHLIAN RPL DAN TJKT'], [''],
       ['1. Isi lembar "Isi di sini" mulai baris 2. Satu baris = satu orang. Jangan ubah urutan kolom.'],
       ['2. ID/NISN: NISN untuk siswa, kode bebas untuk guru (misal G001). Tidak boleh sama.'],
       ['3. Peran diisi salah satu: siswa, ketua, guru' + (S.user.peran === 'admin' ? ', operator, coadmin' : '') + '.'],
@@ -1034,7 +1034,7 @@ function formatJadwal(kls) {
   unduhExcel('Format impor jadwal', [
     { nama: 'Isi di sini', baris: [['Kelas', 'Hari', 'Jam ke', 'Mapel', 'Nama guru']], lebar: [14, 8, 8, 32, 32] },
     { nama: 'Petunjuk', judul: false, lebar: [22, 10, 10, 32, 32], baris: [
-      ['PETUNJUK IMPOR JADWAL PELAJARAN E-KELAS'], [''],
+      ['PETUNJUK IMPOR JADWAL PELAJARAN WEB PROGRAM KEAHLIAN RPL DAN TJKT'], [''],
       ['1. Isi lembar "Isi di sini" mulai baris 2. Satu baris = satu jam pelajaran. Jangan ubah urutan kolom.'],
       ['2. Kelas harus sama persis dengan nama kelas di web (daftar di bawah).'],
       ['3. Hari diisi angka: 1 Senin, 2 Selasa, 3 Rabu, 4 Kamis, 5 Jumat, 6 Sabtu.'],
@@ -1108,7 +1108,7 @@ function halamanSiswa(app, p) {
   const u = S.user, ketua = u.peran === 'ketua';
   const tab = [['beranda', 'Beranda', '⌂'], ['absen', 'Absen', '◎'], ['lms', 'LMS', '▤'], ketua && ['kelas', 'Kelas', '✎'], (ketua || u.petugas) && ['kios', 'Absen wajah', '◉'], ['profil', 'Profil', '☺']].filter(Boolean);
   const aktif = tab.find(t => t[0] === p[0]) ? p[0] : 'beranda';
-  app.innerHTML = `<div class="hp"><div class="hp-top"><img src="${LOGO}" alt=""><b>E-KELAS</b><span class="who"><b>${esc(u.kelas || '')}</b><a class="av" href="#/profil" aria-label="Profil">${esc(inisial(u.nama))}</a></span></div><div id="isi">${memuat()}</div></div>
+  app.innerHTML = `<div class="hp"><div class="hp-top"><img src="${LOGO}" alt=""><b>WEB PROGRAM KEAHLIAN RPL DAN TJKT</b><span class="who"><b>${esc(u.kelas || '')}</b><a class="av" href="#/profil" aria-label="Profil">${esc(inisial(u.nama))}</a></span></div><div id="isi">${memuat()}</div></div>
   <nav class="bnav" style="grid-template-columns:repeat(${tab.length},1fr)">${tab.map(t => `<a href="#/${t[0]}" class="${t[0] === aktif ? 'on' : ''}"><i aria-hidden="true">${t[2]}</i>${t[1]}</a>`).join('')}</nav>`;
   const el = $('#isi');
   const V = {
@@ -1277,7 +1277,7 @@ async function daftarSidik() {
   let cred;
   try {
     cred = await navigator.credentials.create({ publicKey: {
-      challenge: crypto.getRandomValues(new Uint8Array(32)), rp: { name: 'E-Kelas Siwa Lima' },
+      challenge: crypto.getRandomValues(new Uint8Array(32)), rp: { name: 'Web Program Keahlian RPL dan TJKT Siwa Lima' },
       user: { id: new TextEncoder().encode(S.user.id), name: S.user.id, displayName: S.user.nama },
       pubKeyCredParams: [{ type: 'public-key', alg: -7 }, { type: 'public-key', alg: -257 }],
       authenticatorSelection: { authenticatorAttachment: 'platform', userVerification: 'required', residentKey: 'preferred' },
