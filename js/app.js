@@ -430,6 +430,7 @@ function menuStaf() {
     !op && { p: 'lms', t: 'LMS', i: 'LM', sub: [['mapel', 'Mapel & tugas'], ['periksa', 'Periksa tugas'], ['galeri', 'Galeri karya']] },
     (ab || u.wali_kelas) && { p: 'kelas', t: 'Jurnal & catatan kelas', i: 'KK', sub: [['jurnal', 'Jurnal guru'], ['catatan', 'Catatan kelas']] },
     { p: 'sertifikat', t: 'Sertifikat', i: 'SR' },
+    { p: 'jadwal', t: 'Jadwal pelajaran', i: 'JD' },
     st && { grp: 'Kelola' },
     st && { p: 'data', t: 'Data & pengaturan', i: 'DT', sub: data },
     { grp: 'Akun' },
@@ -459,6 +460,7 @@ function halamanStaf(app, p) {
     lms: () => p[1] === 'm' && p[2] ? vMapelDetail(el, p[2]) : ({ mapel: vMapel, periksa: vPeriksa, galeri: vGaleri })[sub](el),
     kelas: () => ({ jurnal: vJurnal, catatan: vCatatan })[sub](el),
     sertifikat: () => vSertifikat(el),
+    jadwal: () => vJadwalFile(el),
     data: () => ({ pengguna: vPengguna, kelas: vKelas, banner: vBanner, libur: vKalender, atur: vAtur })[sub](el),
     profil: () => vProfil(el)
   };
@@ -817,12 +819,24 @@ async function vJurnal(el) {
   const ST = [['Masuk', 'Masuk'], ['Tugas saja', 'Tugas'], ['Tidak masuk', 'Tidak']];
   wadah.innerHTML = `${S.user.peran === 'ketua' ? `<h1 style="font-size:24px">Jurnal guru</h1><p class="muted">${HARI[new Date().getDay()]}, ${tglID(r.tanggal)} · ${esc(r.kelas)}</p>` : ''}
   <div class="card"><div class="rows">${r.jadwal.map((j, i) => `<div><span class="num">${esc(j.jam)}</span><span><b>${esc(j.mapel)}</b><small>${esc(j.guru)}</small></span><div class="seg" data-i="${i}">${ST.map(s => `<button class="${s[1]} ${j.status === s[0] ? 'on' : ''}" data-s="${s[0]}" ${bisa ? '' : 'disabled'}>${s[0]}</button>`).join('')}</div></div>`).join('') || kosong('Jadwal hari ini kosong. Kapro mengisi jadwal di menu Data, Kelas & jadwal.')}</div>
-  ${bisa && r.jadwal.length ? '<button class="btn" id="sjurnal" style="margin-top:14px;width:100%">Simpan jurnal</button>' : ''}${bisa ? '' : '<p class="muted small">Jurnal diisi oleh ketua kelas. Halaman ini hanya untuk melihat.</p>'}</div>
+  ${bisa && r.jadwal.some(j => !j.manual) ? '<button class="btn" id="sjurnal" style="margin-top:14px;width:100%">Simpan jurnal</button>' : ''}
+  ${bisa ? `<form class="card" id="fjm" style="margin-top:14px"><h2>${r.jadwalKosong ? 'Jadwal per jam belum diisi: catat manual' : 'Jam pelajaran tidak ada di daftar?'}</h2><div class="sub">Isi jam ke berapa, mapel, dan guru, lalu pilih status. Bisa diulang untuk setiap jam.${(r.jadwalFile || []).length ? ' Lihat jadwal di bawah.' : ''}</div>
+    <div class="frow"><label class="f">Jam ke<input class="inp" name="jam" placeholder="1-2" required></label><label class="f">Status<select class="inp" name="status">${opsi(ST.map(x => x[0]))}</select></label></div>
+    <label class="f">Mata pelajaran<input class="inp" name="mapel" required></label><label class="f">Nama guru<input class="inp" name="guru"></label>
+    <button class="btn g" style="width:100%">Tambah ke jurnal</button></form>
+    ${(r.jadwalFile || []).length ? `<div class="card" style="margin-top:14px"><h2>Jadwal pelajaran</h2>${jadwalFileHTML(r.jadwalFile, false, r.jadwalFile[0].jurusan)}</div>` : ''}` : ''}${bisa ? '' : '<p class="muted small">Jurnal diisi oleh ketua kelas. Halaman ini hanya untuk melihat.</p>'}</div>
   ${S.user.peran !== 'ketua' ? '<div class="card" style="margin-top:14px"><div class="ch"><div><h2>Unduh jurnal</h2><div class="sub">Rekap jurnal guru per rentang tanggal dalam berkas Excel</div></div><button class="btn g k" id="ujurnal">Unduh jurnal</button></div></div>' : ''}`;
   const pilih = {};
   r.jadwal.forEach((j, i) => { if (j.status) pilih[i] = j.status; });
   $$('.seg[data-i] button', wadah).forEach(b => b.onclick = () => { const s = b.parentNode; pilih[s.dataset.i] = b.dataset.s; $$('button', s).forEach(x => x.classList.toggle('on', x === b)); });
   if ($('#ujurnal')) $('#ujurnal').onclick = () => unduhJurnal(kelas);
+  if ($('#fjm')) $('#fjm').onsubmit = e => {
+    e.preventDefault(); const f = e.target;
+    sibuk($('.btn', f), async () => {
+      await api('jurnalSimpan', { kelas: kelas, items: [{ jam: fe(f, 'jam').value.trim(), mapel: fe(f, 'mapel').value.trim(), guru: fe(f, 'guru').value.trim(), status: fe(f, 'status').value }] });
+      toast('Jam ' + fe(f, 'jam').value.trim() + ' tercatat di jurnal'); vJurnal(el);
+    });
+  };
   if ($('#sjurnal')) $('#sjurnal').onclick = e => sibuk(e.target, async () => {
     const items = Object.keys(pilih).map(i => Object.assign({}, r.jadwal[i], { status: pilih[i] }));
     if (!items.length) throw new Error('Pilih status minimal satu jam pelajaran');
@@ -1005,11 +1019,45 @@ G001	Bapak Agus Renyaan	guru		X RPL 1</div>
     if (r.akun.length) tampilPIN(r.akun); else tutupModal();
   });
 }
+// ---------- Jadwal pelajaran berupa gambar/PDF per jurusan ----------
+const JURUSAN = ['RPL', 'TJKT'];
+function jadwalFileHTML(list, kelola, jurusan) {
+  const daftar = jurusan ? [jurusan] : JURUSAN;
+  return `<div class="${kelola || daftar.length > 1 ? 'g2' : ''}">${daftar.map(j => {
+    const fs = (list || []).filter(f => f.jurusan === j);
+    return `<div><h3 style="margin:6px 0 8px">Jurusan ${j}</h3>${fs.map(f => `<div class="it" style="display:block"><div class="ch"><span><b>${esc(f.judul)}</b><small>Diunggah ${esc((f.waktu || '').slice(0, 10))}</small></span>${kelola ? `<button class="btn g k" data-hj="${esc(f.id)}">Hapus</button>` : ''}</div>
+      ${f.jenis === 'gambar' ? `<a href="${esc(f.file_url)}" target="_blank" rel="noopener"><img class="foto" style="width:100%;margin-top:8px" src="${esc(f.file_url)}" alt="${esc(f.judul)}" loading="lazy" referrerpolicy="no-referrer"></a><small class="muted">Ketuk gambar untuk memperbesar</small>` : `<a class="btn g" style="margin-top:8px" href="${esc(f.file_url)}" target="_blank" rel="noopener">Buka PDF jadwal</a>`}</div>`).join('') || kosong('Belum ada jadwal ' + j)}
+      ${kelola ? `<form data-uj="${j}" style="margin-top:10px"><label class="f">Judul (boleh kosong)<input class="inp" name="judul" placeholder="Jadwal ${j} semester genap"></label>${kotakUnggah('uj' + j, 'Pilih gambar atau PDF jadwal ' + j, 'image/*,application/pdf')}<button class="btn" style="width:100%;margin-top:8px">Unggah jadwal ${j}</button></form>` : ''}</div>`;
+  }).join('')}</div>`;
+}
+async function muatJadwalFile(w, kelola, data) {
+  const r = data || await api('jadwalFile');
+  w.innerHTML = jadwalFileHTML(r.file, kelola, r.jurusan);
+  if (!kelola) return;
+  JURUSAN.forEach(j => pasangPratinjau('uj' + j));
+  $$('[data-uj]', w).forEach(f => f.onsubmit = e => {
+    e.preventDefault();
+    sibuk($('.btn', f), async () => {
+      const berkas = $('#uj' + f.dataset.uj).files[0];
+      if (!berkas) throw new Error('Pilih gambar atau PDF dulu');
+      const isi = await bacaBerkas(berkas, 2400, 0.85);
+      const h = await api('jadwalFileSimpan', { jurusan: f.dataset.uj, judul: fe(f, 'judul').value, file: isi });
+      toast('Jadwal ' + f.dataset.uj + ' tersimpan'); muatJadwalFile(w, true, { file: h.file });
+    });
+  });
+  $$('[data-hj]', w).forEach(b => b.onclick = () => { if (confirm('Hapus jadwal ini?')) sibuk(b, async () => { const h = await api('jadwalFileHapus', { id: b.dataset.hj }); toast('Jadwal dihapus'); muatJadwalFile(w, true, { file: h.file }); }); });
+}
+async function vJadwalFile(el) {
+  el.innerHTML = `<div class="hd"><div><h1>Jadwal pelajaran</h1><p>Jadwal resmi per jurusan yang diunggah Kapro.</p></div></div><div class="card" id="jfile">${memuat()}</div>`;
+  await muatJadwalFile($('#jfile'), false);
+}
 async function vKelas(el) {
   const kls = await daftarKelas(true);
   el.innerHTML = `<div class="hd"><div><h1>Kelas & jadwal</h1><p>${kls.length} rombel. Jadwal dipakai ketua kelas untuk mengisi jurnal guru.</p></div><div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn g" id="bfj">Unduh format jadwal</button><button class="btn g" id="buj">Unduh kelas & jadwal</button><button class="btn" id="bk">Tambah kelas</button></div></div>
   <div class="g2"><div class="card"><h2>Daftar kelas</h2><div class="rows">${kls.map(k => `<div><span class="mini">${esc(k.tingkat || '?')}</span><span><b>${esc(k.kelas)}</b><small>${esc(k.jurusan || '')}${k.telegram_wali ? ' · Telegram wali terhubung' : ''}</small></span><button class="btn g k" data-k="${esc(k.kelas)}">Ubah</button></div>`).join('') || kosong('Belum ada kelas')}</div></div>
-  <div class="card"><h2>Jadwal pelajaran</h2><div class="sub">Pilih kelas untuk melihat, atau impor dari Excel untuk mengganti jadwal.</div>${pilihKelasHTML(kls, (kls[0] || {}).kelas)}<div id="jd" style="margin-top:10px"></div><div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px"><button class="btn g" id="ij">Impor jadwal dari Excel</button><button class="btn g" id="ij2">Unduh format</button></div></div></div>`;
+  <div class="card"><h2>Jadwal pelajaran</h2><div class="sub">Pilih kelas untuk melihat, atau impor dari Excel untuk mengganti jadwal.</div>${pilihKelasHTML(kls, (kls[0] || {}).kelas)}<div id="jd" style="margin-top:10px"></div><div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px"><button class="btn g" id="ij">Impor jadwal dari Excel</button><button class="btn g" id="ij2">Unduh format</button></div></div></div>
+  <div class="card" style="margin-top:14px"><h2>Jadwal pelajaran (gambar/PDF) per jurusan</h2><div class="sub">Unggah jadwal resmi berupa gambar atau PDF. Siswa dan ketua kelas melihat jadwal jurusannya di Beranda; guru melihat semua di menu Jadwal pelajaran. Jadwal per jam di atas tetap dipakai untuk jurnal guru (boleh kosong).</div><div id="jfile">${memuat()}</div></div>`;
+  muatJadwalFile($('#jfile'), true);
   const form = k => {
     k = k || {};
     const d = modal(`<form id="fk"><h2>${k.kelas ? 'Ubah kelas' : 'Tambah kelas'}</h2>
@@ -1223,7 +1271,8 @@ async function vBerandaSiswa(el) {
     <div class="card kpi"><span>Peringkat kelasmu</span><strong>${r.peringkat ? '#' + r.peringkat : '-'}</strong><em>dari ${r.jumlahKelas} kelas</em></div></div>
   <div class="card" style="margin-top:14px"><div class="rows">${[['S', 'Sakit'], ['I', 'Izin'], ['A', 'Alpa'], ['B', 'Bolos (lupa absen pulang)']].map(([k, l]) => `<div><span class="c1 ${WARNA[k]}">${k}</span><span>${l}</span><b>${r.semester[k]}</b></div>`).join('')}</div></div>
   <h3>Lencana</h3><div class="badges">${r.lencana.map(b => `<div class="bdg ${b.dapat ? 'on' : ''}"><i>${esc(b.ikon)}</i>${esc(b.nama)}</div>`).join('')}</div>
-  <a class="it" href="#/lms" style="margin-top:14px;text-decoration:none;color:inherit"><span class="ic">LMS</span><span><b>Lihat tugas dan materi</b><small>Selesaikan tugas berurutan untuk membuka level berikutnya</small></span></a>`;
+  <a class="it" href="#/lms" style="margin-top:14px;text-decoration:none;color:inherit"><span class="ic">LMS</span><span><b>Lihat tugas dan materi</b><small>Selesaikan tugas berurutan untuk membuka level berikutnya</small></span></a>
+  ${(r.jadwalFile || []).length ? `<h3>Jadwal pelajaran</h3><div class="card">${jadwalFileHTML(r.jadwalFile, false, r.jadwalFile[0].jurusan)}</div>` : ''}`;
   if ($('#scan')) $('#scan').onclick = () => pindaiQR();
 }
 async function vAbsenSiswa(el) {
