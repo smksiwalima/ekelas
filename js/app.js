@@ -575,6 +575,13 @@ async function vHariIni(el) {
   await muat();
 }
 
+/** Daftar keterangan dan bukti (surat sakit, foto kegiatan) bulan ini, supaya bisa dibuka lagi. */
+function buktiHTML(R) {
+  const list = [];
+  R.siswa.forEach(s => Object.keys(s.koreksi || {}).sort().forEach(t => { const k = s.koreksi[t]; if (k.bukti || k.ket) list.push({ s, t, k }); }));
+  if (!list.length) return '';
+  return `<div class="card mb" id="dbukti"><h2>Keterangan dan bukti bulan ini</h2><div class="sub">Titik biru di tabel berarti ada bukti. Bukti diunggah lewat Koreksi kehadiran.</div><div class="rows">${list.map(({ s, t, k }) => `<div><span class="c1 ${WARNA[k.status]}">${esc(k.status)}</span><span><b>${esc(s.nama)}</b><small>${tglID(t)}${k.ket ? ' · ' + esc(k.ket) : ''}</small></span>${k.bukti ? `<a class="btn g k" href="${esc(k.bukti)}" target="_blank" rel="noopener">Lihat bukti</a>` : '<span class="st s-abu">Tanpa bukti</span>'}</div>`).join('')}</div></div>`;
+}
 async function vRekap(el) {
   const kls = await daftarKelas(), awal = sessionStorage.getItem('ek_kls') || S.user.wali_kelas || (kls[0] || {}).kelas || '';
   el.innerHTML = `<div class="hd"><div><h1>Rekap kehadiran</h1><p>Ketuk kotak status untuk mengoreksi (sakit, izin, alpa). Hanya wali kelas dan Kapro yang dapat mengoreksi.</p></div><div style="display:flex;gap:8px;flex-wrap:wrap">${pilihKelasHTML(kls, awal)}<input type="month" class="inp" id="pb" style="margin:0;max-width:180px" value="${hariIni().slice(0, 7)}"></div></div><div id="rk">${memuat()}</div>`;
@@ -587,8 +594,8 @@ async function vRekap(el) {
     $('#rk').innerHTML = `${w.length ? `<div class="alarm" role="alert"><h2>Peringatan keras: ${w.length} siswa</h2><small>Melewati batas semester: sakit, izin, atau alpa lebih dari ${R.batas.A} kali, bolos lebih dari ${R.batas.B} kali.</small>${w.map(s => `<div class="ar"><span><b>${esc(s.nama)}</b><small>${esc(s.peringatan.join(', '))}</small></span><button class="btn r k" data-surat="${esc(s.id)}">Unduh surat panggilan</button></div>`).join('')}${w.length > 1 ? '<div class="ar"><span></span><button class="btn g k" id="semuaSurat">Unduh semua surat</button></div>' : ''}</div>` : ''}
     <div class="card mb"><div class="ch"><div><h2>${esc(R.kelas)} · ${blnID(R.bulan)}</h2><div class="sub">H hadir, S sakit, I izin, A alpa, B bolos (tidak absen pulang), T hanya absen pulang</div>${R.efektif ? `<div class="sub">Hari efektif bulan ini: <b>${R.efektif.bulan}</b>${R.efektif.resmiBulan !== '' ? ` (kalender sekolah: ${R.efektif.resmiBulan})` : ''} · semester sampai hari ini: <b>${R.efektif.semester}</b> · dihitung sejak ${tglID(R.efektif.mulai)}</div>` : ''}</div><div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn g k" id="xrekap">Unduh Excel</button><button class="btn g k" id="crekap">Cetak rekap kelas</button><button class="btn k" id="crapor">Cetak rapor bulanan siswa</button></div></div>
     <div class="scroll"><table><thead><tr><th>Nama</th>${R.tanggal.map(t => `<th class="c">${+t.slice(8)}</th>`).join('')}<th class="c">S</th><th class="c">I</th><th class="c">A</th><th class="c">B</th><th class="c">% smt</th></tr></thead>
-    <tbody>${R.siswa.map(s => `<tr><td style="white-space:nowrap"><b>${esc(s.nama)}</b>${s.sikap ? ` <span class="st s-or" title="Catatan sikap">${s.sikap} catatan</span>` : ''}</td>${R.tanggal.map(t => { const v = s.bulan[t] || '-'; return `<td class="c ${R.bisaKoreksi ? 'k' : ''}" data-n="${esc(s.id)}" data-t="${t}"><span class="c1 ${WARNA[v]}" title="${ARTI[v]}">${v}</span></td>`; }).join('')}
-      <td class="c">${s.semester.S}</td><td class="c">${s.semester.I}</td><td class="c ${s.semester.A > R.batas.A ? 'red' : ''}">${s.semester.A}</td><td class="c ${s.semester.B > R.batas.B ? 'red' : ''}">${s.semester.B}</td><td class="c"><b>${s.semester.persen}%</b></td></tr>`).join('') || `<tr><td colspan="9">${kosong('Belum ada siswa')}</td></tr>`}</tbody></table></div>${R.tanggal.length ? '' : kosong('Belum ada hari sekolah di bulan ini')}</div>`;
+    <tbody>${R.siswa.map(s => `<tr><td style="white-space:nowrap"><b>${esc(s.nama)}</b>${s.sikap ? ` <span class="st s-or" title="Catatan sikap">${s.sikap} catatan</span>` : ''}</td>${R.tanggal.map(t => { const v = s.bulan[t] || '-'; const kr = (s.koreksi || {})[t]; return `<td class="c ${R.bisaKoreksi ? 'k' : ''}" data-n="${esc(s.id)}" data-t="${t}"><span class="c1 ${WARNA[v]}" title="${ARTI[v]}${kr && kr.ket ? ': ' + esc(kr.ket) : ''}${kr && kr.bukti ? ' (ada bukti)' : ''}" style="position:relative">${v}${kr && kr.bukti ? '<i aria-hidden="true" style="position:absolute;top:-3px;right:-3px;width:8px;height:8px;border-radius:50%;background:var(--blu);border:1px solid #111"></i>' : ''}</span></td>`; }).join('')}
+      <td class="c">${s.semester.S}</td><td class="c">${s.semester.I}</td><td class="c ${s.semester.A > R.batas.A ? 'red' : ''}">${s.semester.A}</td><td class="c ${s.semester.B > R.batas.B ? 'red' : ''}">${s.semester.B}</td><td class="c"><b>${s.semester.persen}%</b></td></tr>`).join('') || `<tr><td colspan="9">${kosong('Belum ada siswa')}</td></tr>`}</tbody></table></div>${R.tanggal.length ? '' : kosong('Belum ada hari sekolah di bulan ini')}</div>${buktiHTML(R)}`;
     $$('[data-surat]').forEach(b => b.onclick = () => formSurat([R.siswa.find(s => s.id === b.dataset.surat)], R));
     if ($('#semuaSurat')) $('#semuaSurat').onclick = () => formSurat(w, R);
     $('#crekap').onclick = () => cetak(rekapKelasHTML(R), true);
@@ -602,14 +609,21 @@ async function vRekap(el) {
     if (R.bisaKoreksi) $$('td.k').forEach(td => td.onclick = () => koreksi(td.dataset.n, td.dataset.t));
   };
   const koreksi = (nisn, tgl) => {
-    const s = R.siswa.find(x => x.id === nisn);
+    const s = R.siswa.find(x => x.id === nisn), lama = (s.koreksi || {})[tgl] || {};
     const m = modal(`<h2>Koreksi kehadiran</h2><div class="sub">${esc(s.nama)} · ${tglID(tgl)} · sekarang: ${ARTI[s.bulan[tgl]]}</div>
-      <div class="seg" id="ks">${['H', 'S', 'I', 'A'].map(k => `<button data-s="${k}" class="${k}">${k} ${ARTI[k]}</button>`).join('')}</div>
-      <label class="f" style="margin-top:12px">Keterangan (misal: surat dokter)<input class="inp" id="kket"></label>
+      <div class="seg" id="ks">${['H', 'S', 'I', 'A'].map(k => `<button data-s="${k}" class="${k} ${lama.status === k ? 'on' : ''}">${k} ${ARTI[k]}</button>`).join('')}</div>
+      <label class="f" style="margin-top:12px">Keterangan (misal: surat dokter)<input class="inp" id="kket" value="${esc(lama.ket || '')}"></label>
+      ${lama.bukti ? `<div class="it" id="kblama" style="margin:0 0 10px"><span class="ic">BK</span><span style="flex:1"><b>Bukti sudah diunggah</b><small>Unggah lagi untuk mengganti</small></span><a class="btn g k" href="${esc(lama.bukti)}" target="_blank" rel="noopener">Lihat bukti</a><button type="button" class="btn g k" id="khb">Hapus bukti</button></div>` : ''}
+      ${kotakUnggah('kbukti', 'Unggah bukti: foto surat sakit, surat izin, atau foto kegiatan (foto atau PDF, boleh kosong)', 'image/*,application/pdf')}<div style="height:10px"></div>
       <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" id="ksimpan">Simpan</button><button class="btn g" id="khapus">Hapus koreksi</button><button class="btn g" data-tutup>Batal</button></div>`);
-    let pilih = '';
+    let pilih = lama.status || '', hapusBukti = false;
+    pasangPratinjau('kbukti');
+    if ($('#khb', m)) $('#khb', m).onclick = () => { hapusBukti = true; $('#kblama', m).classList.add('hide'); toast('Bukti dihapus saat Anda menekan Simpan'); };
     $$('#ks button', m).forEach(b => b.onclick = () => { pilih = b.dataset.s; $$('#ks button', m).forEach(x => x.classList.toggle('on', x === b)); });
-    const kirim = (status, btn) => sibuk(btn, async () => { await api('koreksi', { nisn: nisn, tanggal: tgl, status: status, ket: $('#kket').value }); tutupModal(); toast('Koreksi tersimpan'); await muat(); });
+    const kirim = (status, btn) => sibuk(btn, async () => {
+      const bukti = status ? await bacaBerkas($('#kbukti').files[0], 1600) : '';
+      await api('koreksi', { nisn: nisn, tanggal: tgl, status: status, ket: $('#kket').value, bukti: bukti, hapusBukti: hapusBukti }); tutupModal(); toast('Koreksi tersimpan'); await muat();
+    });
     $('#ksimpan', m).onclick = e => pilih ? kirim(pilih, e.target) : toast('Pilih status dulu', true);
     $('#khapus', m).onclick = e => kirim('', e.target);
   };
