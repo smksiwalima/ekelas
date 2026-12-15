@@ -1031,7 +1031,14 @@ function jadwalFileHTML(list, kelola, jurusan) {
   }).join('')}</div>`;
 }
 async function muatJadwalFile(w, kelola, data) {
-  const r = data || await api('jadwalFile');
+  let r = data;
+  if (!r) {
+    try { r = await api('jadwalFile'); } catch (e) {
+      const lama = /tidak dikenal|belum ada|pasang/i.test(e.message);
+      w.innerHTML = `<div class="kosong">${esc(lama ? 'Server belum diperbarui. Tempel Code.gs terbaru di Apps Script, jalankan fungsi "pasang", lalu Terapkan > Kelola deployment > Versi baru.' : e.message)}<br><small class="muted">Pesan server: ${esc(e.message)}</small></div>`;
+      return;
+    }
+  }
   w.innerHTML = jadwalFileHTML(r.file, kelola, r.jurusan);
   if (!kelola) return;
   JURUSAN.forEach(j => pasangPratinjau('uj' + j));
