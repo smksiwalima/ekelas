@@ -422,7 +422,7 @@ function galeriHTML(list) {
 function menuStaf() {
   const u = S.user, st = isStaf(), adm = u.peran === 'admin', op = isOperator(), ab = isAbsen();
   const absen = [ab && ['qr', 'Layar QR'], ab && ['kios', 'Absen wajah HP sekolah'], ['hari', 'Hari ini'], ['rekap', 'Rekap & peringatan'], ab && ['cara', 'Cara verifikasi']].filter(Boolean);
-  const data = [['pengguna', 'Pengguna'], ['kelas', 'Kelas & jadwal'], ['banner', 'Gambar beranda'], ['libur', 'Hari libur'], ['atur', adm ? 'Pengaturan' : 'Pengaturan (lihat)']];
+  const data = [['pengguna', 'Pengguna'], ['kelas', 'Kelas & jadwal'], ['banner', 'Gambar beranda'], ['libur', 'Kalender pendidikan'], ['atur', adm ? 'Pengaturan' : 'Pengaturan (lihat)']];
   return [
     { grp: 'Utama' },
     { p: 'beranda', t: 'Beranda', i: 'BR' },
@@ -459,7 +459,7 @@ function halamanStaf(app, p) {
     lms: () => p[1] === 'm' && p[2] ? vMapelDetail(el, p[2]) : ({ mapel: vMapel, periksa: vPeriksa, galeri: vGaleri })[sub](el),
     kelas: () => ({ jurnal: vJurnal, catatan: vCatatan })[sub](el),
     sertifikat: () => vSertifikat(el),
-    data: () => ({ pengguna: vPengguna, kelas: vKelas, banner: vBanner, libur: vLibur, atur: vAtur })[sub](el),
+    data: () => ({ pengguna: vPengguna, kelas: vKelas, banner: vBanner, libur: vKalender, atur: vAtur })[sub](el),
     profil: () => vProfil(el)
   };
   Promise.resolve().then(V[m.p]).catch(e => { el.innerHTML = `<div class="card">${esc(e.message)}</div>`; });
@@ -582,7 +582,7 @@ async function vRekap(el) {
     R = await api('rekap', { kelas: $('#pk').value, bulan: $('#pb').value });
     const w = R.siswa.filter(s => s.peringatan.length);
     $('#rk').innerHTML = `${w.length ? `<div class="alarm" role="alert"><h2>Peringatan keras: ${w.length} siswa</h2><small>Melewati batas semester: sakit, izin, atau alpa lebih dari ${R.batas.A} kali, bolos lebih dari ${R.batas.B} kali.</small>${w.map(s => `<div class="ar"><span><b>${esc(s.nama)}</b><small>${esc(s.peringatan.join(', '))}</small></span><button class="btn r k" data-surat="${esc(s.id)}">Unduh surat panggilan</button></div>`).join('')}${w.length > 1 ? '<div class="ar"><span></span><button class="btn g k" id="semuaSurat">Unduh semua surat</button></div>' : ''}</div>` : ''}
-    <div class="card mb"><div class="ch"><div><h2>${esc(R.kelas)} · ${blnID(R.bulan)}</h2><div class="sub">H hadir, S sakit, I izin, A alpa, B bolos (tidak absen pulang), T hanya absen pulang</div></div><div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn g k" id="xrekap">Unduh Excel</button><button class="btn g k" id="crekap">Cetak rekap kelas</button><button class="btn k" id="crapor">Cetak rapor bulanan siswa</button></div></div>
+    <div class="card mb"><div class="ch"><div><h2>${esc(R.kelas)} · ${blnID(R.bulan)}</h2><div class="sub">H hadir, S sakit, I izin, A alpa, B bolos (tidak absen pulang), T hanya absen pulang</div>${R.efektif ? `<div class="sub">Hari efektif bulan ini: <b>${R.efektif.bulan}</b>${R.efektif.resmiBulan !== '' ? ` (kalender sekolah: ${R.efektif.resmiBulan})` : ''} · semester sampai hari ini: <b>${R.efektif.semester}</b> · dihitung sejak ${tglID(R.efektif.mulai)}</div>` : ''}</div><div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn g k" id="xrekap">Unduh Excel</button><button class="btn g k" id="crekap">Cetak rekap kelas</button><button class="btn k" id="crapor">Cetak rapor bulanan siswa</button></div></div>
     <div class="scroll"><table><thead><tr><th>Nama</th>${R.tanggal.map(t => `<th class="c">${+t.slice(8)}</th>`).join('')}<th class="c">S</th><th class="c">I</th><th class="c">A</th><th class="c">B</th><th class="c">% smt</th></tr></thead>
     <tbody>${R.siswa.map(s => `<tr><td style="white-space:nowrap"><b>${esc(s.nama)}</b>${s.sikap ? ` <span class="st s-or" title="Catatan sikap">${s.sikap} catatan</span>` : ''}</td>${R.tanggal.map(t => { const v = s.bulan[t] || '-'; return `<td class="c ${R.bisaKoreksi ? 'k' : ''}" data-n="${esc(s.id)}" data-t="${t}"><span class="c1 ${WARNA[v]}" title="${ARTI[v]}">${v}</span></td>`; }).join('')}
       <td class="c">${s.semester.S}</td><td class="c">${s.semester.I}</td><td class="c ${s.semester.A > R.batas.A ? 'red' : ''}">${s.semester.A}</td><td class="c ${s.semester.B > R.batas.B ? 'red' : ''}">${s.semester.B}</td><td class="c"><b>${s.semester.persen}%</b></td></tr>`).join('') || `<tr><td colspan="9">${kosong('Belum ada siswa')}</td></tr>`}</tbody></table></div>${R.tanggal.length ? '' : kosong('Belum ada hari sekolah di bulan ini')}</div>`;
@@ -634,7 +634,7 @@ function rekapKelasHTML(R) {
   return `<div class="paper">${kop(R.set)}<p style="text-align:center"><b>REKAP KEHADIRAN SISWA KELAS ${esc(R.kelas)}<br>${blnID(R.bulan).toUpperCase()}</b></p>
   <table class="pt"><tr><th>No</th><th>Nama</th>${R.tanggal.map(t => `<th>${+t.slice(8)}</th>`).join('')}<th>S</th><th>I</th><th>A</th><th>B</th><th>%</th></tr>
   ${R.siswa.map((s, i) => { const c = { S: 0, I: 0, A: 0, B: 0 }; R.tanggal.forEach(t => { const v = s.bulan[t]; if (c[v] != null) c[v]++; }); return `<tr><td>${i + 1}</td><td style="text-align:left">${esc(s.nama)}</td>${R.tanggal.map(t => `<td>${s.bulan[t] === 'H' ? '' : esc(s.bulan[t] || '')}</td>`).join('')}<td>${c.S}</td><td>${c.I}</td><td>${c.A}</td><td>${c.B}</td><td>${s.semester.persen}</td></tr>`; }).join('')}</table>
-  <p style="font-size:12px">Kotak kosong berarti hadir. S sakit, I izin, A alpa, B bolos, T hanya absen pulang. Kolom % adalah kehadiran semester.</p>
+  <p style="font-size:12px">Kotak kosong berarti hadir. S sakit, I izin, A alpa, B bolos, T hanya absen pulang. Kolom % adalah kehadiran semester.${R.efektif ? ` Hari efektif bulan ini: ${R.efektif.bulan}; semester sampai hari ini: ${R.efektif.semester}.` : ''}</p>
   <div class="ttd"><div></div><div>Langgur, ${tglID(hariIni())}<br>Wali Kelas<br><br><br><br>(..............................)</div></div></div>`;
 }
 function raporHTML(s, R) {
@@ -642,7 +642,7 @@ function raporHTML(s, R) {
   R.tanggal.forEach(t => { const v = s.bulan[t]; if (v && v !== '-') { c[v]++; c.total++; } });
   c.persen = c.total ? Math.round((c.H + c.T) / c.total * 100) : 100;
   return `<div class="paper hal">${kop(R.set)}<p style="text-align:center"><b>RAPOR KEHADIRAN BULANAN<br>${blnID(R.bulan).toUpperCase()}</b></p>
-  <p>Nama: <b>${esc(s.nama)}</b> &nbsp; NISN: ${esc(s.id)} &nbsp; Kelas: ${esc(R.kelas)}</p>
+  <p>Nama: <b>${esc(s.nama)}</b> &nbsp; NISN: ${esc(s.id)} &nbsp; Kelas: ${esc(R.kelas)}${R.efektif ? ` &nbsp; Hari efektif bulan ini: ${R.efektif.bulan}` : ''}</p>
   <table class="pt"><tr>${R.tanggal.map(t => `<th>${+t.slice(8)}</th>`).join('')}</tr><tr>${R.tanggal.map(t => `<td>${esc(s.bulan[t] || '')}</td>`).join('')}</tr></table>
   <p><b>Bulan ini</b></p>${tabelHitung(c)}<p><b>Semester berjalan</b></p>${tabelHitung(s.semester)}
   <p>${s.peringatan.length ? 'Perhatian: ' + esc(s.peringatan.join(', ')) + '. Mohon orang tua/wali berkoordinasi dengan wali kelas.' : (s.semester.persen >= 97 && !s.semester.A && !s.semester.B ? 'Kehadiran sangat baik. Pertahankan!' : 'Tetap jaga kehadiran setiap hari.')}</p>
@@ -656,6 +656,9 @@ async function vCara(el) {
   <div class="g2"><div class="card"><h2>Lapisan verifikasi</h2><div class="sub">${adm ? 'Perubahan langsung berlaku.' : 'Hanya Kapro yang dapat mengubah.'}</div>
     ${tg('wajib_sidik_jari', 'Sidik jari', 'Memakai sensor sidik jari HP siswa (passkey). Satu HP terdaftar untuk satu siswa.')}
     ${tg('wajah_aktif', 'Wajah lewat kamera', 'Wajah dicocokkan dengan wajah yang didaftarkan siswa. Butuh cahaya cukup.')}
+    ${tg('hp_pribadi_aktif', 'Absen pakai HP pribadi (pindai QR) untuk semua siswa', 'Bawaan mati: siswa absen dengan wajah di HP sekolah. Nyalakan hanya bila semua siswa boleh memakai HP sendiri.')}
+    <label class="f">NISN yang tetap boleh pakai HP pribadi walau saklar mati (misal siswa PKL). Pisahkan dengan koma atau baris baru.<textarea class="inp" id="hpnisn" style="min-height:70px" ${adm ? '' : 'disabled'}>${esc(s.hp_pribadi_nisn || '')}</textarea></label>
+    ${adm ? '<button class="btn g k" id="hpsimpan" style="margin-bottom:10px">Simpan daftar NISN</button>' : ''}
     ${tg('kios_pilih_nama', 'Absen wajah: siswa menekan namanya dulu', 'Mati = cukup tunjukkan wajah (paling cepat). Nyala = siswa menekan namanya lalu wajah dicocokkan hanya dengan nama itu (paling aman bila sering salah orang).')}
     ${tg('kios_aktif', 'Absen wajah di HP sekolah', 'Ketua, wakil, dan sekretaris membuka mode absen wajah di HP sekolah. Siswa cukup menghadap kamera, tanpa QR dan tanpa HP sendiri.')}
     ${tg('radius_aktif', 'Radius lokasi sekolah', 'Absen hanya bisa di dalam lingkungan sekolah.')}
@@ -675,6 +678,11 @@ async function vCara(el) {
     if (p.acc > 60) toast('Akurasi GPS ' + Math.round(p.acc) + ' m. Sebaiknya coba lagi di tempat terbuka.', true);
     await api('pengaturanSimpan', { nilai: { lat_sekolah: p.lat.toFixed(6), lng_sekolah: p.lng.toFixed(6) } });
     $('#titik').textContent = p.lat.toFixed(6) + ', ' + p.lng.toFixed(6) + ' (akurasi ' + Math.round(p.acc) + ' m)'; toast('Titik sekolah tersimpan');
+  });
+  if ($('#hpsimpan')) $('#hpsimpan').onclick = e => sibuk(e.target, async () => {
+    const daftar = $('#hpnisn').value.split(/[\s,;]+/).map(x => x.trim()).filter(Boolean);
+    await api('pengaturanSimpan', { nilai: { hp_pribadi_nisn: daftar.join(',') } });
+    $('#hpnisn').value = daftar.join(', '); toast(daftar.length + ' siswa boleh absen pakai HP pribadi');
   });
   if ($('#rsemua')) $('#rsemua').onclick = e => {
     if (!confirm('Hapus wajah terdaftar SEMUA siswa? Semua siswa harus mendaftar ulang wajahnya. Data absen tidak terhapus.')) return;
@@ -1068,24 +1076,88 @@ async function vBanner(el) {
   $('#fb').onsubmit = e => { e.preventDefault(); const f = e.target; sibuk($('.btn', f), async () => { const g = await bacaBerkas($('#fbf').files[0], 1800, 0.82); if (!g) throw new Error('Pilih gambar dulu'); await api('bannerSimpan', { gambar: g, judul: fe(f, 'judul').value }); toast('Gambar terunggah'); rute(); }); };
   $$('[data-h]').forEach(b => b.onclick = () => { if (confirm('Hapus gambar ini dari beranda?')) sibuk(b, async () => { await api('bannerHapus', { id: b.dataset.h }); rute(); }); });
 }
-async function vLibur(el) {
-  const r = await api('libur');
-  el.innerHTML = `<div class="hd"><div><h1>Hari libur</h1><p>Pada tanggal ini QR otomatis tidak muncul dan siswa tidak dihitung alpa.</p></div></div>
-  <div class="g2"><form class="card" id="fl"><h2>Tambah hari libur</h2><label class="f">Tanggal<input class="inp" type="date" name="tgl" required></label><label class="f">Keterangan<input class="inp" name="ket" placeholder="Natal"></label><button class="btn">Simpan</button></form>
-  <div class="card"><h2>Daftar libur</h2><div class="rows">${r.libur.sort((a, b) => a.tanggal < b.tanggal ? -1 : 1).map(l => `<div><span class="mini">${+l.tanggal.slice(8)}</span><span><b>${tglID(l.tanggal)}</b><small>${esc(l.keterangan)}</small></span><button class="btn g k" data-h="${esc(l.tanggal)}">Hapus</button></div>`).join('') || kosong('Belum ada hari libur')}</div></div></div>`;
-  $('#fl').onsubmit = e => { e.preventDefault(); const f = e.target; sibuk($('.btn', f), async () => { await api('liburSimpan', { tanggal: fe(f, 'tgl').value, keterangan: fe(f, 'ket').value }); toast('Tersimpan'); rute(); }); };
+const HARI_NAMA = ['', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu', 'Minggu'];
+async function vKalender(el) {
+  const K = await api('kalender'), bisa = isStaf(), dis = bisa ? '' : 'disabled';
+  const hs = String(K.set.hari_sekolah || '').split(',');
+  const jumlah = k => K.bulan.reduce((a, b) => a + (+b[k] || 0), 0);
+  const adaResmi = K.bulan.some(b => b.resmi !== '');
+  const rentang = l => l.sampai ? `${tglID(l.tanggal)} s.d. ${tglID(l.sampai)}` : tglID(l.tanggal);
+  el.innerHTML = `<div class="hd"><div><h1>Kalender pendidikan</h1><p>Isi sesuai kalender pendidikan sekolah. Rekap, persen kehadiran, alpa, peringatan, sertifikat, dan rapor hanya menghitung hari efektif di sini.</p></div></div>
+  <div class="g2"><form class="card" id="fsem"><h2>Semester</h2><div class="sub">Hari sebelum <b>web mulai dipakai</b> tidak dihitung alpa.</div>
+    <label class="f">Awal semester<input class="inp" type="date" name="semester_mulai" value="${esc(K.set.semester_mulai)}" required ${dis}></label>
+    <label class="f">Akhir semester<input class="inp" type="date" name="semester_selesai" value="${esc(K.set.semester_selesai)}" ${dis}></label>
+    <label class="f">Web absen mulai dipakai<input class="inp" type="date" name="absen_mulai" value="${esc(K.set.absen_mulai)}" ${dis}></label>
+    <div class="f">Hari sekolah<div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:6px">${[1, 2, 3, 4, 5, 6, 7].map(h => `<label style="display:flex;gap:4px;align-items:center"><input type="checkbox" name="hs" value="${h}" ${hs.includes(String(h)) ? 'checked' : ''} ${dis}>${HARI_NAMA[h]}</label>`).join('')}</div></div>
+    ${bisa ? '<button class="btn" style="margin-top:12px">Simpan semester</button>' : ''}
+    <p class="muted small" style="margin-top:10px">Dihitung mulai <b>${tglID(K.mulaiHitung)}</b> sampai <b>${tglID(K.akhirHitung)}</b>.</p></form>
+  <form class="card" id="fl"><h2>Tambah libur / hari tidak efektif</h2><div class="sub">Satu hari: isi tanggal mulai saja. Beberapa hari (libur semester, Natal, kegiatan): isi juga tanggal sampai.</div>
+    <label class="f">Tanggal mulai<input class="inp" type="date" name="tgl" required ${dis}></label>
+    <label class="f">Sampai tanggal (boleh kosong)<input class="inp" type="date" name="sampai" ${dis}></label>
+    <label class="f">Jenis<select class="inp" name="jenis" ${dis}>${opsi(['Libur', 'Libur semester', 'Kegiatan', 'Lainnya'], 'Libur')}</select></label>
+    <label class="f">Keterangan<input class="inp" name="ket" placeholder="Libur Natal dan Tahun Baru" ${dis}></label>
+    ${bisa ? `<div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn">Simpan</button><button type="button" class="btn g" id="kimpor">Impor dari Excel</button><button type="button" class="btn g" id="kformat">Unduh format Excel</button></div>` : ''}</form></div>
+  <div class="card mb" style="margin-top:14px"><div class="ch"><div><h2>Hari efektif per bulan</h2><div class="sub">Kolom <b>Kalender sekolah</b> diisi sendiri dari kalender pendidikan resmi. Bila angkanya berbeda dengan hitungan web, tambahkan hari libur yang belum tercatat.</div></div>${bisa ? '<button class="btn k" id="sresmi">Simpan angka kalender sekolah</button>' : ''}</div>
+    <div class="scroll"><table><thead><tr><th>Bulan</th><th class="c">Hitungan web</th><th class="c">Kalender sekolah (isi sendiri)</th><th class="c">Selisih</th><th class="c">Sudah dihitung absen</th></tr></thead><tbody>
+    ${K.bulan.map(b => { const sl = b.resmi === '' ? '' : b.efektif - b.resmi; return `<tr><td><b>${blnID(b.bulan)}</b></td><td class="c">${b.efektif}</td><td class="c"><input class="inp" type="number" min="0" max="31" data-resmi="${b.bulan}" value="${esc(b.resmi)}" style="width:80px;margin:0 auto" ${dis}></td><td class="c ${sl ? 'red' : ''}">${sl === '' ? '' : sl === 0 ? 'cocok' : (sl > 0 ? '+' : '') + sl}</td><td class="c">${b.dihitung}</td></tr>`; }).join('')}
+    <tr><td><b>Jumlah semester</b></td><td class="c"><b>${jumlah('efektif')}</b></td><td class="c"><b>${adaResmi ? jumlah('resmi') : ''}</b></td><td></td><td class="c"><b>${jumlah('dihitung')}</b></td></tr></tbody></table></div>
+    <p class="muted small">Hitungan web = hari sekolah dalam semester dikurangi libur di bawah. Sudah dihitung absen = hari efektif sejak web mulai dipakai sampai hari ini.</p></div>
+  <div class="card"><h2>Daftar libur dan hari tidak efektif</h2><div class="sub">Pada tanggal ini QR dan absen wajah otomatis tidak dibuka dan siswa tidak dihitung alpa.</div><div class="rows">${K.libur.map(l => `<div><span class="mini">${+l.tanggal.slice(8)}</span><span><b>${rentang(l)}</b><small>${esc([l.jenis, l.keterangan].filter(Boolean).join(' · '))}</small></span>${bisa ? `<button class="btn g k" data-h="${esc(l.tanggal)}">Hapus</button>` : ''}</div>`).join('') || kosong('Belum ada hari libur')}</div></div>`;
+  if (!bisa) return;
+  $('#fsem').onsubmit = e => {
+    e.preventDefault(); const f = e.target;
+    const hari = $$('[name=hs]', f).filter(x => x.checked).map(x => x.value).join(',');
+    sibuk($('.btn', f), async () => { await api('kalenderSimpan', { nilai: { semester_mulai: fe(f, 'semester_mulai').value, semester_selesai: fe(f, 'semester_selesai').value, absen_mulai: fe(f, 'absen_mulai').value, hari_sekolah: hari } }); toast('Semester tersimpan'); rute(); });
+  };
+  $('#fl').onsubmit = e => { e.preventDefault(); const f = e.target; sibuk($('.btn', f), async () => { await api('liburSimpan', { tanggal: fe(f, 'tgl').value, sampai: fe(f, 'sampai').value, jenis: fe(f, 'jenis').value, keterangan: fe(f, 'ket').value }); toast('Tersimpan'); rute(); }); };
+  $('#sresmi').onclick = e => { const resmi = {}; $$('[data-resmi]').forEach(i => { resmi[i.dataset.resmi] = i.value; }); sibuk(e.target, async () => { await api('kalenderSimpan', { nilai: { resmi: resmi } }); toast('Angka kalender sekolah tersimpan'); rute(); }); };
+  $('#kformat').onclick = () => formatKalender();
+  $('#kimpor').onclick = () => {
+    const d = modal(`<h2>Impor kalender dari Excel</h2><div class="sub">Pakai format dari tombol Unduh format Excel. Kolom: tanggal mulai, tanggal sampai, keterangan, jenis.</div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin:10px 0">${kotakBerkasImpor('kfile')}</div>
+      <textarea class="inp" id="ktx" style="min-height:160px" placeholder="Atau tempel baris dari Excel"></textarea><p class="muted small" id="khit"></p>
+      <label style="display:flex;gap:6px;align-items:center;margin:8px 0"><input type="checkbox" id="kganti"> Hapus dulu semua libur lama, lalu ganti dengan isi berkas ini</label>
+      <div style="display:flex;gap:8px;margin-top:10px"><button class="btn" id="kok">Impor</button><button class="btn g" data-tutup>Batal</button></div>`, { lebar: true });
+    const bacaK = () => $('#ktx').value.split(/\r?\n/).map(l => l.split(/\t|;/).map(x => x.trim())).filter(r => /^\d/.test(r[0] || ''));
+    $('#ktx').oninput = () => { $('#khit').textContent = bacaK().length + ' baris terbaca'; };
+    pasangBerkasImpor('kfile', '#ktx');
+    $('#kok', d).onclick = e => sibuk(e.target, async () => {
+      const b = bacaK(), ganti = $('#kganti').checked;
+      if (!b.length) throw new Error('Belum ada baris yang terbaca');
+      if (ganti && !confirm('Semua libur lama akan dihapus dan diganti isi berkas ini. Lanjutkan?')) return;
+      const r = await api('liburImpor', { baris: b, ganti: ganti }); tutupModal();
+      toast(r.jumlah + ' baris kalender tersimpan' + (r.salah.length ? '. Dilewati: ' + r.salah.join(', ') : ''), !!r.salah.length); rute();
+    });
+  };
   $$('[data-h]').forEach(b => b.onclick = () => sibuk(b, async () => { await api('liburSimpan', { tanggal: b.dataset.h, hapus: true }); rute(); }));
+}
+function formatKalender() {
+  const th = new Date().getFullYear();
+  unduhExcel('Format kalender pendidikan', [
+    { nama: 'Isi di sini', baris: [['Tanggal mulai', 'Tanggal sampai', 'Keterangan', 'Jenis']], lebar: [16, 16, 40, 18] },
+    { nama: 'Petunjuk', judul: false, lebar: [18, 18, 40, 18], baris: [
+      ['PETUNJUK IMPOR KALENDER PENDIDIKAN E-KELAS'], [''],
+      ['1. Isi lembar "Isi di sini" mulai baris 2. Satu baris = satu hari libur atau satu rentang hari tidak efektif.'],
+      ['2. Tanggal ditulis 2026-12-25 atau 25/12/2026. Untuk libur satu hari, kosongkan Tanggal sampai.'],
+      ['3. Masukkan semua hari tidak efektif dari kalender pendidikan: libur nasional, cuti bersama, libur semester, kegiatan sekolah tanpa KBM.'],
+      ['4. Jenis boleh: Libur, Libur semester, Kegiatan, Lainnya.'],
+      ['5. Simpan, lalu di web: Data & pengaturan > Kalender pendidikan > Impor dari Excel > Pilih berkas Excel > Impor.'],
+      [''], ['CONTOH'], ['Tanggal mulai', 'Tanggal sampai', 'Keterangan', 'Jenis'],
+      [th + '-12-22', (th + 1) + '-01-03', 'Libur semester ganjil, Natal, dan Tahun Baru', 'Libur semester'],
+      [(th + 1) + '-01-01', '', 'Tahun Baru Masehi', 'Libur'],
+      ['17/08/' + (th + 1), '', 'HUT Kemerdekaan RI', 'Libur']] }
+  ]);
 }
 const KELOMPOK_ATUR = [
   ['Identitas sekolah', [['nama_sekolah', 'Nama sekolah'], ['alamat_sekolah', 'Alamat'], ['nama_kaprodi', 'Nama Kepala Program Keahlian'], ['nama_kepsek', 'Nama Kepala Sekolah']]],
-  ['Jam absen (WIT)', [['jam_masuk_mulai', 'Absen masuk dibuka', 'time'], ['jam_masuk_selesai', 'Absen masuk ditutup', 'time'], ['jam_pulang_mulai', 'Absen pulang dibuka', 'time'], ['jam_pulang_selesai', 'Absen pulang ditutup', 'time'], ['pulang_awal_hari', 'Hari pulang awal rutin (5 = Jumat; kosongkan bila tidak ada)'], ['jam_pulang_awal_mulai', 'Hari pulang awal: absen pulang dibuka', 'time'], ['jam_pulang_awal_selesai', 'Hari pulang awal: absen pulang ditutup', 'time'], ['hari_sekolah', 'Hari sekolah (1 Senin ... 6 Sabtu, pisahkan dengan koma)'], ['semester_mulai', 'Tanggal awal semester', 'date']]],
+  ['Jam absen (WIT)', [['jam_masuk_mulai', 'Absen masuk dibuka', 'time'], ['jam_masuk_selesai', 'Absen masuk ditutup', 'time'], ['jam_pulang_mulai', 'Absen pulang dibuka', 'time'], ['jam_pulang_selesai', 'Absen pulang ditutup', 'time'], ['pulang_awal_hari', 'Hari pulang awal rutin (5 = Jumat; kosongkan bila tidak ada)'], ['jam_pulang_awal_mulai', 'Hari pulang awal: absen pulang dibuka', 'time'], ['jam_pulang_awal_selesai', 'Hari pulang awal: absen pulang ditutup', 'time']]],
   ['Peringatan keras (per semester)', [['batas_sakit', 'Sakit lebih dari', 'number'], ['batas_izin', 'Izin lebih dari', 'number'], ['batas_alpa', 'Alpa lebih dari', 'number'], ['batas_bolos', 'Bolos lebih dari', 'number']]],
   ['LMS dan sertifikat', [['tugas_berjenjang', 'Tugas berjenjang', 'yatidak'], ['batas_periksa_hari', 'Batas hari guru memeriksa tugas', 'number'], ['sertifikat_min_hadir', 'Kehadiran minimal penerima sertifikat (%)', 'number']]],
   ['Notifikasi Telegram (boleh kosong)', [['telegram_token', 'Token bot Telegram'], ['telegram_admin', 'Chat id Telegram Kapro']]]
 ];
 async function vAtur(el) {
   const r = await api('pengaturan'), s = r.set, adm = S.user.peran === 'admin';
-  el.innerHTML = `<div class="hd"><div><h1>Pengaturan</h1><p>${adm ? 'Ubah lalu tekan Simpan.' : 'Hanya Kapro yang dapat mengubah pengaturan.'} Mode absen ada di Absen Siswa, Layar QR. Sidik jari, wajah, dan radius ada di Cara verifikasi.</p></div></div>
+  el.innerHTML = `<div class="hd"><div><h1>Pengaturan</h1><p>${adm ? 'Ubah lalu tekan Simpan.' : 'Hanya Kapro yang dapat mengubah pengaturan.'} Mode absen ada di Absen Siswa, Layar QR. Sidik jari, wajah, dan radius ada di Cara verifikasi. Semester, hari sekolah, dan hari libur ada di Kalender pendidikan.</p></div></div>
   <form id="fa"><div class="g2">${KELOMPOK_ATUR.map(([g, f]) => `<div class="card"><h2>${g}</h2><div style="margin-top:12px">${f.map(([k, l, t]) => t === 'yatidak' ? `<label class="f">${l}<select class="inp" name="${k}" ${adm ? '' : 'disabled'}>${opsi([{ v: 'ya', l: 'Ya' }, { v: 'tidak', l: 'Tidak' }], s[k])}</select></label>` : `<label class="f">${l}<input class="inp" name="${k}" type="${t || 'text'}" value="${esc(s[k] || '')}" ${adm ? '' : 'disabled'}></label>`).join('')}</div></div>`).join('')}</div>
   ${adm ? '<button class="btn" style="margin-top:14px">Simpan pengaturan</button>' : ''}</form>`;
   $('#fa').onsubmit = e => {
@@ -1136,7 +1208,7 @@ async function vBerandaSiswa(el) {
   el.innerHTML = `<h1>Halo, ${esc(namaDepan(u.nama))}!</h1><p class="muted" style="margin:0">${HARI[new Date().getDay()]}, ${tglID(hariIni())}</p>
   <div class="card" style="margin-top:14px"><div class="ch"><h2>Absen hari ini</h2>${st}</div>
     <div class="g2" style="margin-top:12px;grid-template-columns:1fr 1fr"><div class="it" style="margin:0"><span class="ic">IN</span><span><b>${esc(r.hariIni.masuk || '--:--')}</b><small>Masuk</small></span></div><div class="it" style="margin:0"><span class="ic">OUT</span><span><b>${esc(r.hariIni.pulang || '--:--')}</b><small>Pulang</small></span></div></div>
-    ${r.sesi && !r.hariIni[r.sesi] ? '<button class="btn" style="width:100%;margin-top:12px" id="scan">Pindai QR absen</button>' : ''}</div>
+    ${r.sesi && !r.hariIni[r.sesi] ? (r.hpPribadi ? '<button class="btn" style="width:100%;margin-top:12px" id="scan">Pindai QR absen</button>' : '<p class="muted small" style="margin:12px 0 0">Absen dengan wajah di HP sekolah yang dipegang petugas kelas.</p>') : ''}</div>
   <div class="big" style="margin-top:14px"><b>${r.streak}</b><span><strong>hari hadir berturut-turut</strong><small>Jangan putus! Absen masuk dan pulang setiap hari.</small></span></div>
   <h3>Kehadiran semester</h3><div class="g2" style="grid-template-columns:1fr 1fr">
     <div class="card kpi"><span>Kehadiran</span><strong>${r.semester.persen}%</strong></div>
@@ -1148,14 +1220,14 @@ async function vBerandaSiswa(el) {
 }
 async function vAbsenSiswa(el) {
   const r = await api('berandaSiswa'), u = S.user;
-  el.innerHTML = `<h1>Absen</h1><p class="muted" style="margin:0 0 12px">Pindai QR di layar gerbang sekolah, lalu verifikasi dengan ${[S.set.sidik !== false && 'sidik jari', 'wajah'].filter(Boolean).join(' atau ')}.</p>
+  el.innerHTML = `<h1>Absen</h1>${r.hpPribadi ? `<p class="muted" style="margin:0 0 12px">Pindai QR di layar gerbang sekolah, lalu verifikasi dengan ${[S.set.sidik !== false && 'sidik jari', 'wajah'].filter(Boolean).join(' atau ')}.</p>
   <button class="btn" style="width:100%" id="scan">Pindai QR absen</button>
-  <p class="muted small">Bisa juga memakai aplikasi kamera HP: arahkan ke QR, lalu ketuk tautan yang muncul.</p>
+  <p class="muted small">Bisa juga memakai aplikasi kamera HP: arahkan ke QR, lalu ketuk tautan yang muncul.</p>` : `<div class="card"><h2>Absen di HP sekolah</h2><p class="muted" style="margin:0">Datangi petugas kelas (ketua, wakil, atau sekretaris) yang memegang HP sekolah. Hadapkan wajah ke kamera, lalu tolehkan kepala pelan ke kiri dan kanan.</p></div>`}
   <div class="card" style="margin-top:12px"><h2>Bulan ini</h2><div class="rows">${[['H', 'Hadir'], ['S', 'Sakit'], ['I', 'Izin'], ['A', 'Alpa'], ['B', 'Bolos']].map(([k, l]) => `<div><span class="c1 ${WARNA[k]}">${k}</span><span>${l}</span><b>${k === 'H' ? r.bulan.H + r.bulan.T : r.bulan[k]}</b></div>`).join('')}</div></div>
   <div class="card" style="margin-top:12px"><h2>Verifikasi di HP ini</h2>
     <div class="tgl"><span><b>Sidik jari</b><small>${u.passkey ? 'Terdaftar' : 'Belum. Didaftarkan otomatis saat absen pertama.'}</small></span><span class="st ${u.passkey ? 's-ok' : 's-abu'}">${u.passkey ? 'Aktif' : 'Belum'}</span></div>
     <div class="tgl"><span><b>Wajah</b><small>${u.wajah ? 'Terdaftar' : 'Belum. Didaftarkan saat absen pertama.'}</small></span><span class="st ${u.wajah ? 's-ok' : 's-abu'}">${u.wajah ? 'Aktif' : 'Belum'}</span></div></div>`;
-  $('#scan').onclick = () => pindaiQR();
+  if ($('#scan')) $('#scan').onclick = () => pindaiQR();
 }
 /** Memindai QR dengan kamera di dalam web (Chrome Android). Bila tidak didukung, beri petunjuk memakai kamera HP. */
 async function pindaiQR() {
