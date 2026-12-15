@@ -297,7 +297,7 @@ function galeriHTML(list) {
 // ===================================================================
 function menuStaf() {
   const u = S.user, st = isStaf(), adm = u.peran === 'admin', op = isOperator(), ab = isAbsen();
-  const absen = [ab && ['qr', 'Layar QR'], ['hari', 'Hari ini'], ['rekap', 'Rekap & peringatan'], ab && ['cara', 'Cara verifikasi']].filter(Boolean);
+  const absen = [ab && ['qr', 'Layar QR'], ab && ['kios', 'Absen wajah HP sekolah'], ['hari', 'Hari ini'], ['rekap', 'Rekap & peringatan'], ab && ['cara', 'Cara verifikasi']].filter(Boolean);
   const data = [['pengguna', 'Pengguna'], ['kelas', 'Kelas & jadwal'], ['banner', 'Gambar beranda'], ['libur', 'Hari libur'], ['atur', adm ? 'Pengaturan' : 'Pengaturan (lihat)']];
   return [
     { grp: 'Utama' },
@@ -331,7 +331,7 @@ function halamanStaf(app, p) {
   const el = $('#isi');
   const V = {
     beranda: () => vBerandaStaf(el),
-    absen: () => ({ qr: vLayarQR, hari: vHariIni, rekap: vRekap, cara: vCara })[sub](el),
+    absen: () => ({ qr: vLayarQR, kios: vKios, hari: vHariIni, rekap: vRekap, cara: vCara })[sub](el),
     lms: () => p[1] === 'm' && p[2] ? vMapelDetail(el, p[2]) : ({ mapel: vMapel, periksa: vPeriksa, galeri: vGaleri })[sub](el),
     kelas: () => ({ jurnal: vJurnal, catatan: vCatatan })[sub](el),
     sertifikat: () => vSertifikat(el),
@@ -399,7 +399,11 @@ async function vLayarQR(el) {
   <div class="card"><h2>Mode absen</h2><div class="sub">${adm ? 'Pilih Otomatis agar QR muncul sendiri sesuai jam. Gunakan Buka atau Tutup untuk keadaan khusus.' : 'Hanya Kapro yang dapat mengubah mode absen.'}</div>
     <div class="seg" id="mode">${MODE.map(m => `<button data-m="${m[0]}" class="${m[0] === mode ? 'on' : ''}" ${adm ? '' : 'disabled'}>${m[1]}</button>`).join('')}</div>
     <div class="tgl" style="margin-top:14px"><span>Jam absen masuk<small>${esc(r.set.jam_masuk_mulai)} sampai ${esc(r.set.jam_masuk_selesai)} WIT</small></span></div>
-    <div class="tgl"><span>Jam absen pulang<small>${esc(r.set.jam_pulang_mulai)} sampai ${esc(r.set.jam_pulang_selesai)} WIT</small></span></div>
+    <div class="tgl"><span>Jam absen pulang hari ini<small>${esc(r.pulang.mulai)} sampai ${esc(r.pulang.selesai)} WIT${r.pulang.jenis === 'khusus' ? ' (pulang lebih awal hari ini)' : r.pulang.jenis === 'rutin' ? ' (hari pulang awal rutin)' : ''}</small></span></div>
+    ${isStaf() ? `<h2 style="margin-top:18px">Pulang lebih awal</h2><div class="sub">Untuk hari tertentu saja, misal setelah ulangan. Besoknya jam pulang kembali normal sendiri. Siswa tetap absen pulang pada jam baru ini, jadi tidak dihitung bolos.</div>
+    ${r.set.pulang_awal_tanggal && r.set.pulang_awal_tanggal >= (r.hariIni || hariIni()) ? `<div class="tgl"><span><b>${esc(tglID(r.set.pulang_awal_tanggal))}</b><small>Absen pulang ${esc(r.set.pulang_awal_mulai)} sampai ${esc(r.set.pulang_awal_selesai)} WIT</small></span><button class="btn g k" id="pabatal">Batalkan</button></div>` : ''}
+    <div class="frow"><label class="f">Tanggal<input class="inp" type="date" id="patgl" value="${r.hariIni || hariIni()}" min="${r.hariIni || hariIni()}"></label><label class="f">Absen pulang dibuka<input class="inp" type="time" id="pamulai" value="11:00"></label><label class="f">Ditutup<input class="inp" type="time" id="paselesai" value="12:00"></label></div>
+    <button class="btn" id="pasimpan">Atur pulang lebih awal</button>` : ''}
     <div class="tgl"><span>Verifikasi aktif<small>${[r.set.wajib_sidik_jari === 'ya' && 'sidik jari', r.set.wajah_aktif === 'ya' && 'wajah', r.set.radius_aktif === 'ya' && 'radius ' + r.set.radius_m + ' m'].filter(Boolean).join(', ') || 'PIN saja'}</small></span><a class="btn g k" href="#/absen/cara">Ubah</a></div>
     <p class="muted small">Siswa yang absen masuk tetapi tidak absen pulang dihitung bolos.</p></div></div>`;
   $$('#mode button').forEach(b => b.onclick = () => sibuk(null, async () => {
@@ -407,6 +411,11 @@ async function vLayarQR(el) {
     $$('#mode button').forEach(x => x.classList.toggle('on', x === b)); toast('Mode absen diubah'); hentikanTimer(); putarQR($('#qrk'), s => $('#qsesi').textContent = s || '-', $('#qsisa'));
   }));
   putarQR($('#qrk'), s => $('#qsesi').textContent = s || '-', $('#qsisa'));
+  if ($('#pasimpan')) $('#pasimpan').onclick = e => sibuk(e.target, async () => {
+    await api('pulangAwal', { tanggal: $('#patgl').value, mulai: $('#pamulai').value, selesai: $('#paselesai').value });
+    toast('Pulang lebih awal diatur'); rute();
+  });
+  if ($('#pabatal')) $('#pabatal').onclick = e => sibuk(e.target, async () => { await api('pulangAwal', { hapus: true }); toast('Pulang lebih awal dibatalkan'); rute(); });
 }
 function layarPenuh(app) {
   if (!isAbsen()) { location.hash = '#/beranda'; return; }
@@ -427,7 +436,7 @@ async function vHariIni(el) {
     const r = await api('hariIni', { kelas: k });
     const m = r.siswa.filter(s => s.masuk).length, p = r.siswa.filter(s => s.pulang).length;
     $('#hi').innerHTML = `<div class="kpis"><div class="card kpi"><span>Absen masuk</span><strong>${m} / ${r.siswa.length}</strong></div><div class="card kpi"><span>Absen pulang</span><strong>${p} / ${r.siswa.length}</strong></div><div class="card kpi"><span>Belum absen masuk</span><strong>${r.siswa.length - m}</strong><em>termasuk yang sudah dikoreksi sakit atau izin</em></div></div>
-    <div class="card scroll"><table class="stack"><thead><tr><th>Nama</th><th>Masuk</th><th>Pulang</th><th>Cara</th><th>Koreksi</th></tr></thead><tbody>${r.siswa.map(s => `<tr><td data-l="Nama"><b>${esc(s.nama)}</b><br><small class="muted">${esc(s.id)}</small></td><td data-l="Masuk">${s.masuk ? `<span class="st s-ok">${esc(s.masuk)}</span>` : '<span class="st s-abu">belum</span>'}</td><td data-l="Pulang">${s.pulang ? `<span class="st s-ok">${esc(s.pulang)}</span>` : '<span class="st s-abu">belum</span>'}</td><td data-l="Cara">${esc({ sidik: 'Sidik jari', wajah: 'Wajah', pin: 'PIN' }[s.metode] || '')}</td><td data-l="Koreksi">${s.koreksi ? `<span class="c1 ${WARNA[s.koreksi]}">${s.koreksi}</span> ${ARTI[s.koreksi]}` : ''}</td></tr>`).join('') || `<tr><td colspan="5">${kosong('Belum ada siswa di kelas ini')}</td></tr>`}</tbody></table></div>`;
+    <div class="card scroll"><table class="stack"><thead><tr><th>Nama</th><th>Masuk</th><th>Pulang</th><th>Cara</th><th>Koreksi</th></tr></thead><tbody>${r.siswa.map(s => `<tr><td data-l="Nama"><b>${esc(s.nama)}</b><br><small class="muted">${esc(s.id)}</small></td><td data-l="Masuk">${s.masuk ? `<span class="st s-ok">${esc(s.masuk)}</span>` : '<span class="st s-abu">belum</span>'}</td><td data-l="Pulang">${s.pulang ? `<span class="st s-ok">${esc(s.pulang)}</span>` : '<span class="st s-abu">belum</span>'}</td><td data-l="Cara">${esc(/^kios/.test(s.metode) ? 'Wajah (HP sekolah)' : { sidik: 'Sidik jari', wajah: 'Wajah', pin: 'PIN' }[s.metode] || '')}</td><td data-l="Koreksi">${s.koreksi ? `<span class="c1 ${WARNA[s.koreksi]}">${s.koreksi}</span> ${ARTI[s.koreksi]}` : ''}</td></tr>`).join('') || `<tr><td colspan="5">${kosong('Belum ada siswa di kelas ini')}</td></tr>`}</tbody></table></div>`;
   };
   $('#pk').onchange = () => muat().catch(gagal);
   await muat();
@@ -511,6 +520,7 @@ async function vCara(el) {
   <div class="g2"><div class="card"><h2>Lapisan verifikasi</h2><div class="sub">${adm ? 'Perubahan langsung berlaku.' : 'Hanya Kapro yang dapat mengubah.'}</div>
     ${tg('wajib_sidik_jari', 'Sidik jari', 'Memakai sensor sidik jari HP siswa (passkey). Satu HP terdaftar untuk satu siswa.')}
     ${tg('wajah_aktif', 'Wajah lewat kamera', 'Wajah dicocokkan dengan wajah yang didaftarkan siswa. Butuh cahaya cukup.')}
+    ${tg('kios_aktif', 'Absen wajah di HP sekolah', 'Ketua, wakil, dan sekretaris membuka mode absen wajah di HP sekolah. Siswa cukup menghadap kamera, tanpa QR dan tanpa HP sendiri.')}
     ${tg('radius_aktif', 'Radius lokasi sekolah', 'Absen hanya bisa di dalam lingkungan sekolah.')}
     <div class="tgl"><span><b>Jarak maksimal</b><small>Minimal 50 meter. GPS HP bisa meleset 10 sampai 30 meter.</small></span><input class="inp" id="rm" type="number" min="50" step="10" value="${esc(s.radius_m || 50)}" style="max-width:110px;margin:0" ${adm ? '' : 'disabled'}></div>
     <div class="tgl"><span><b>Titik sekolah</b><small id="titik">${s.lat_sekolah ? esc(s.lat_sekolah + ', ' + s.lng_sekolah) : 'Belum diatur. Radius tidak diperiksa sampai titik diatur.'}</small></span>${adm ? '<button class="btn k" id="lok">Pakai lokasi saya</button>' : ''}</div>
@@ -727,7 +737,7 @@ async function vPengguna(el) {
   const tampil = () => {
     const q = $('#cari').value.toLowerCase(), p = $('#fper').value, k = $('#fkls').value;
     const list = r.pengguna.filter(u => (!q || (u.nama + ' ' + u.id).toLowerCase().includes(q)) && (!p || u.peran === p) && (!k || u.kelas === k || u.wali_kelas === k));
-    $('#tp').innerHTML = list.slice(0, 300).map(u => `<tr><td data-l="Nama"><b>${esc(u.nama)}</b>${u.aktif !== 'ya' ? ' <span class="st s-abu">nonaktif</span>' : ''}</td><td data-l="ID">${esc(u.id)}</td><td data-l="Peran">${esc(PERAN_NAMA[u.peran] || u.peran)}</td><td data-l="Kelas">${esc(u.kelas || '')}${u.wali_kelas ? ' <span class="st s-blu">wali ' + esc(u.wali_kelas) + '</span>' : ''}</td><td data-l="Verifikasi">${SISWA.includes(u.peran) ? `${u.passkey ? '<span class="st s-ok">sidik</span> ' : ''}${u.wajah ? '<span class="st s-ok">wajah</span>' : ''}${!u.passkey && !u.wajah ? '<span class="muted small">belum</span>' : ''}` : ''}</td><td><button class="btn g k" data-u="${esc(u.id)}">Ubah</button></td></tr>`).join('') || `<tr><td colspan="6">${kosong('Tidak ada pengguna yang cocok')}</td></tr>`;
+    $('#tp').innerHTML = list.slice(0, 300).map(u => `<tr><td data-l="Nama"><b>${esc(u.nama)}</b>${u.aktif !== 'ya' ? ' <span class="st s-abu">nonaktif</span>' : ''}</td><td data-l="ID">${esc(u.id)}</td><td data-l="Peran">${esc(PERAN_NAMA[u.peran] || u.peran)}</td><td data-l="Kelas">${esc(u.kelas || '')}${u.wali_kelas ? ' <span class="st s-blu">wali ' + esc(u.wali_kelas) + '</span>' : ''}</td><td data-l="Verifikasi">${SISWA.includes(u.peran) ? `${u.passkey ? '<span class="st s-ok">sidik</span> ' : ''}${u.wajah ? '<span class="st s-ok">wajah</span>' : ''}${!u.passkey && !u.wajah ? '<span class="muted small">belum</span>' : ''}${u.peran === 'ketua' || u.petugas === 'ya' ? ' <span class="st s-blu">petugas</span>' : ''}` : ''}</td><td><button class="btn g k" data-u="${esc(u.id)}">Ubah</button></td></tr>`).join('') || `<tr><td colspan="6">${kosong('Tidak ada pengguna yang cocok')}</td></tr>`;
     $$('[data-u]').forEach(b => b.onclick = () => formPengguna(r.pengguna.find(u => u.id === b.dataset.u), kls));
   };
   $('#cari').oninput = $('#fper').onchange = $('#fkls').onchange = tampil;
@@ -745,12 +755,13 @@ function formPengguna(u, kls) {
     <div class="frow"><label class="f">Wali kelas dari (untuk guru)<select class="inp" name="wali">${opsi(kls.map(k => k.kelas), u.wali_kelas, '-')}</select></label><label class="f">Chat id Telegram (boleh kosong)<input class="inp" name="tg" value="${esc(u.telegram || '')}"></label></div>
     <label class="chk"><input type="checkbox" name="aktif" ${u.aktif === 'ya' ? 'checked' : ''}> Akun aktif</label>
     <label class="chk"><input type="checkbox" name="izin" ${u.izin_pin === 'ya' ? 'checked' : ''}> Boleh absen dengan PIN (misal HP tanpa sidik jari dan kamera rusak)</label>
+    <label class="chk"><input type="checkbox" name="petugas" ${u.petugas === 'ya' ? 'checked' : ''}> Petugas absen wajah di HP sekolah (wakil ketua, sekretaris). Ketua kelas otomatis petugas.</label>
     <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px"><button class="btn">Simpan</button>${baru ? '' : '<button type="button" class="btn g" id="rpin">Reset PIN</button>'}<button type="button" class="btn g" data-tutup>Batal</button></div></form>`, { lebar: true });
   const f = $('#fu', d);
   f.onsubmit = e => {
     e.preventDefault();
     sibuk($('.btn', f), async () => {
-      const r = await api('penggunaSimpan', { id: fe(f, 'uid').value.trim(), nama: fe(f, 'nama').value.trim(), peran: fe(f, 'peran').value, kelas: fe(f, 'kelas').value, wali_kelas: fe(f, 'wali').value, telegram: fe(f, 'tg').value, aktif: fe(f, 'aktif').checked, izin_pin: fe(f, 'izin').checked });
+      const r = await api('penggunaSimpan', { id: fe(f, 'uid').value.trim(), nama: fe(f, 'nama').value.trim(), peran: fe(f, 'peran').value, kelas: fe(f, 'kelas').value, wali_kelas: fe(f, 'wali').value, telegram: fe(f, 'tg').value, aktif: fe(f, 'aktif').checked, izin_pin: fe(f, 'izin').checked, petugas: fe(f, 'petugas').checked });
       S.kelas = null;
       if (r.pin) tampilPIN([{ id: fe(f, 'uid').value.trim(), nama: fe(f, 'nama').value.trim(), peran: fe(f, 'peran').value, kelas: fe(f, 'kelas').value, pin: r.pin }]); else { tutupModal(); toast('Tersimpan'); rute(); }
     });
@@ -840,7 +851,7 @@ async function vLibur(el) {
 }
 const KELOMPOK_ATUR = [
   ['Identitas sekolah', [['nama_sekolah', 'Nama sekolah'], ['alamat_sekolah', 'Alamat'], ['nama_kaprodi', 'Nama Kepala Program Keahlian'], ['nama_kepsek', 'Nama Kepala Sekolah']]],
-  ['Jam absen (WIT)', [['jam_masuk_mulai', 'Absen masuk dibuka', 'time'], ['jam_masuk_selesai', 'Absen masuk ditutup', 'time'], ['jam_pulang_mulai', 'Absen pulang dibuka', 'time'], ['jam_pulang_selesai', 'Absen pulang ditutup', 'time'], ['hari_sekolah', 'Hari sekolah (1 Senin ... 6 Sabtu, pisahkan dengan koma)'], ['semester_mulai', 'Tanggal awal semester', 'date']]],
+  ['Jam absen (WIT)', [['jam_masuk_mulai', 'Absen masuk dibuka', 'time'], ['jam_masuk_selesai', 'Absen masuk ditutup', 'time'], ['jam_pulang_mulai', 'Absen pulang dibuka', 'time'], ['jam_pulang_selesai', 'Absen pulang ditutup', 'time'], ['pulang_awal_hari', 'Hari pulang awal rutin (5 = Jumat; kosongkan bila tidak ada)'], ['jam_pulang_awal_mulai', 'Hari pulang awal: absen pulang dibuka', 'time'], ['jam_pulang_awal_selesai', 'Hari pulang awal: absen pulang ditutup', 'time'], ['hari_sekolah', 'Hari sekolah (1 Senin ... 6 Sabtu, pisahkan dengan koma)'], ['semester_mulai', 'Tanggal awal semester', 'date']]],
   ['Peringatan keras (per semester)', [['batas_sakit', 'Sakit lebih dari', 'number'], ['batas_izin', 'Izin lebih dari', 'number'], ['batas_alpa', 'Alpa lebih dari', 'number'], ['batas_bolos', 'Bolos lebih dari', 'number']]],
   ['LMS dan sertifikat', [['tugas_berjenjang', 'Tugas berjenjang', 'yatidak'], ['batas_periksa_hari', 'Batas hari guru memeriksa tugas', 'number'], ['sertifikat_min_hadir', 'Kehadiran minimal penerima sertifikat (%)', 'number']]],
   ['Notifikasi Telegram (boleh kosong)', [['telegram_token', 'Token bot Telegram'], ['telegram_admin', 'Chat id Telegram Kapro']]]
@@ -880,7 +891,7 @@ async function vProfil(el) {
 // ===================================================================
 function halamanSiswa(app, p) {
   const u = S.user, ketua = u.peran === 'ketua';
-  const tab = [['beranda', 'Beranda', '⌂'], ['absen', 'Absen', '◎'], ['lms', 'LMS', '▤'], ketua && ['kelas', 'Kelas', '✎'], ['profil', 'Profil', '☺']].filter(Boolean);
+  const tab = [['beranda', 'Beranda', '⌂'], ['absen', 'Absen', '◎'], ['lms', 'LMS', '▤'], ketua && ['kelas', 'Kelas', '✎'], (ketua || u.petugas) && ['kios', 'Absen wajah', '◉'], ['profil', 'Profil', '☺']].filter(Boolean);
   const aktif = tab.find(t => t[0] === p[0]) ? p[0] : 'beranda';
   app.innerHTML = `<div class="hp"><div class="hp-top"><img src="${LOGO}" alt=""><b>E-KELAS</b><span class="who"><b>${esc(u.kelas || '')}</b><a class="av" href="#/profil" aria-label="Profil">${esc(inisial(u.nama))}</a></span></div><div id="isi">${memuat()}</div></div>
   <nav class="bnav" style="grid-template-columns:repeat(${tab.length},1fr)">${tab.map(t => `<a href="#/${t[0]}" class="${t[0] === aktif ? 'on' : ''}"><i aria-hidden="true">${t[2]}</i>${t[1]}</a>`).join('')}</nav>`;
@@ -888,7 +899,7 @@ function halamanSiswa(app, p) {
   const V = {
     beranda: () => vBerandaSiswa(el), absen: () => vAbsenSiswa(el),
     lms: () => p[1] ? vMapelSiswa(el, p[1]) : vLmsSiswa(el),
-    kelas: () => kelasKetua(el, p[1]), profil: () => vProfil(el)
+    kelas: () => kelasKetua(el, p[1]), kios: () => vKios(el), profil: () => vProfil(el)
   };
   Promise.resolve().then(V[aktif]).catch(e => { el.innerHTML = `<div class="card">${esc(e.message)}</div>`; });
 }
@@ -1139,6 +1150,166 @@ function daftarWajahModal(lanjut) {
     .then(w => api('daftarWajah', { wajah: w })).then(() => { S.user.wajah = true; simpanUser(); tutupModal(); toast('Wajah terdaftar'); if (lanjut) lanjut(); })
     .catch(e => { tutupKamera(); tutupModal(); gagal(e); });
 }
+// ===================================================================
+// ABSEN WAJAH DI HP SEKOLAH (KIOS)
+// ===================================================================
+const KIOS_COCOK = 0.45, KIOS_SELISIH = 0.06, KIOS_FRAME = 3;
+function gayaKios() {
+  if ($('#gkios')) return;
+  const st = document.createElement('style'); st.id = 'gkios';
+  st.textContent = `.kios{position:fixed;inset:0;z-index:50;background:#050506;display:flex;flex-direction:column;padding:12px;gap:10px;overflow:auto}
+.kios .kt{display:flex;align-items:center;gap:10px}.kios .kt b{flex:1;font-size:18px}
+.kios .kv{position:relative;border-radius:20px;overflow:hidden;background:#000;flex:none}
+.kios video{width:100%;display:block;transform:scaleX(-1);max-height:62vh;object-fit:cover}
+.kios .bingkai{position:absolute;inset:12% 22%;border:3px dashed rgba(255,181,71,.6);border-radius:50%;pointer-events:none}
+.kios .hasil{border-radius:18px;padding:16px;text-align:center;background:#151517;border:1px solid var(--line);min-height:96px;display:flex;flex-direction:column;justify-content:center}
+.kios .hasil.ok{background:rgba(74,222,128,.15);border-color:var(--ok)}.kios .hasil.ok h2{color:var(--ok)}
+.kios .hasil.sdh{background:rgba(96,165,250,.13);border-color:var(--blu)}.kios .hasil.sdh h2{color:var(--blu)}
+.kios .hasil.no{background:rgba(248,113,113,.12);border-color:var(--red)}.kios .hasil.no h2{color:var(--red)}
+.kios .hasil h2{font-size:clamp(22px,6vw,34px);margin:0;font-weight:800}.kios .hasil p{margin:4px 0 0}
+.kios .log{font-size:13px}.kios .log div{display:flex;justify-content:space-between;padding:6px 2px;border-bottom:1px solid var(--line)}`;
+  document.head.appendChild(st);
+}
+async function vKios(el) {
+  const r = await api('kiosSiswa', {});
+  const kls = r.lingkup || [], u = S.user;
+  const sis = r.siswa, ada = sis.filter(x => x.wajah).length;
+  el.innerHTML = `<h1>Absen wajah di HP sekolah</h1>
+  <p class="muted">Pakai HP sekolah. Siswa dari kelas mana pun boleh antre di HP mana pun. Siswa cukup menghadap kamera, lalu namanya muncul dan absen ${r.sesi ? '<b>' + esc(r.sesi) + '</b>' : ''} tercatat. ${r.sesi ? '' : '<span class="st s-abu">Absen sedang ditutup</span>'}</p>
+  <div class="card mb"><label class="f">Kelas yang dilayani HP ini<select class="inp" id="kk">${opsi(kls, '', 'Semua kelas (disarankan)')}</select></label>
+    <button class="btn" style="width:100%" id="kmulai">Mulai absen wajah</button>
+    <p class="muted small" id="kinfo"></p></div>
+  <div class="card"><div class="ch"><h2>Daftarkan wajah siswa</h2><span class="st s-or" id="kjml"></span></div>
+    <div class="sub">Sekali saja per siswa. Siswa berdiri di tempat terang, lihat lurus ke kamera. Petugas memilih nama siswa yang benar.</div>
+    <label class="f">Cari nama<input class="inp" id="kcari" placeholder="Ketik nama siswa"></label>
+    <label class="chk"><input type="checkbox" id="kbelum" checked> Hanya yang belum terdaftar</label>
+    <div class="rows" id="kdaftar"></div></div>
+  <p class="muted small" style="margin-top:10px">Pemindai wajah tidak bisa membedakan wajah asli dengan foto yang sangat jelas. Petugas wajib mengawasi siswa yang absen. Data wajah disimpan sebagai deretan angka, bukan foto.</p>`;
+  const pilihKelas = () => $('#kk').value;
+  const tampil = () => {
+    const k = pilihKelas(), q = $('#kcari').value.toLowerCase(), belum = $('#kbelum').checked;
+    const l = sis.filter(x => (!k || x.kelas === k));
+    $('#kjml').textContent = l.filter(x => x.wajah).length + ' / ' + l.length + ' terdaftar';
+    $('#kinfo').textContent = l.filter(x => x.wajah).length + ' siswa siap dikenali. ' + (l.some(x => !x.wajah) ? l.filter(x => !x.wajah).length + ' siswa belum mendaftarkan wajah.' : '');
+    const t = l.filter(x => (!belum || !x.wajah) && (!q || x.nama.toLowerCase().includes(q))).slice(0, 80);
+    $('#kdaftar').innerHTML = t.map(x => `<div><span class="c1 ${x.wajah ? 's-ok' : 's-abu'}">${x.wajah ? '✓' : '·'}</span><span>${esc(x.nama)}<br><small class="muted">${esc(x.kelas)}</small></span><button class="btn ${x.wajah ? 'g ' : ''}k" data-d="${esc(x.id)}">${x.wajah ? 'Ulang' : 'Daftarkan'}</button></div>`).join('') || kosong(belum ? 'Semua siswa sudah terdaftar' : 'Tidak ada siswa');
+    $$('[data-d]', el).forEach(b => b.onclick = () => {
+      const x = sis.find(y => y.id === b.dataset.d);
+      if (x.wajah && !isAbsen()) return toast('Wajah ' + x.nama + ' sudah terdaftar. Minta Kapro atau operator mereset bila perlu.', true);
+      kiosDaftarModal(x, w => { x.wajah = w; tampil(); });
+    });
+  };
+  $('#kk').onchange = $('#kcari').oninput = $('#kbelum').onchange = tampil;
+  tampil();
+  $('#kmulai').onclick = () => kiosLayar(pilihKelas());
+}
+function kiosDaftarModal(x, selesai) {
+  const d = modal(`<div id="kdw"></div><p class="muted small">Pastikan yang di depan kamera adalah <b>${esc(x.nama)}</b> (${esc(x.kelas)}).</p><button class="btn g" id="kbatal" style="width:100%;margin-top:6px">Batal</button>`, { tanpaFokus: true, tetap: true });
+  let batal = false;
+  $('#kbatal', d).onclick = () => { batal = true; tutupKamera(); tutupModal(); };
+  rekamWajah($('#kdw', d), 'Daftarkan wajah ' + esc(namaDepan(x.nama)), true)
+    .then(w => { if (batal) throw null; return api('kiosDaftar', { nisn: x.id, wajah: w }); })
+    .then(r => { tutupModal(); toast('Wajah ' + x.nama + ' terdaftar'); selesai(r.wajah); })
+    .catch(e => { tutupKamera(); tutupModal(); if (!batal && e) gagal(e); });
+}
+/** Mencari siswa dengan wajah paling mirip. Hanya diterima bila cukup dekat dan jelas lebih mirip daripada calon kedua. */
+function cocokWajah(desk, daftar) {
+  let a = null, da = 9, db = 9;
+  for (const x of daftar) {
+    let s = 0; const w = x.wajah;
+    for (let i = 0; i < 128; i++) { const t = w[i] - desk[i]; s += t * t; }
+    const j = Math.sqrt(s);
+    if (j < da) { db = da; da = j; a = x; } else if (j < db) db = j;
+  }
+  return a && da <= KIOS_COCOK && db - da >= KIOS_SELISIH ? { siswa: a, jarak: da } : null;
+}
+async function kiosLayar(kelas) {
+  gayaKios();
+  const app = $('#app');
+  app.innerHTML = `<div class="kios"><div class="kt"><img src="${LOGO}" alt="" style="width:34px"><b id="kj">Absen wajah</b><span class="st s-or" id="kjam"></span><button class="btn g k" id="kselesai">Selesai</button></div>
+    <div class="kv"><video id="kvid" playsinline muted></video><div class="bingkai"></div></div>
+    <div class="hasil" id="khasil"><h2>Memuat...</h2><p class="muted">Memuat pemindai wajah (sekitar 7 MB, hanya pertama kali)</p></div>
+    <div class="card log"><div class="ch"><b>Baru tercatat</b><span class="muted small" id="kn"></span></div><div id="klog"></div></div></div>`;
+  $('#kselesai').onclick = () => { hentikanTimer(); rute(); };
+  const hasil = (cls, judul, ket) => { const h = $('#khasil'); if (!h) return; h.className = 'hasil ' + cls; h.innerHTML = `<h2>${judul}</h2><p class="muted">${ket || ''}</p>`; };
+  const K = { sesi: null, siswa: [], lok: null, n: 0, jeda: 0, calon: null, kali: 0, asing: 0, kirim: false, baru: {} };
+  const muatData = async ringkas => {
+    const r = await api('kiosSiswa', Object.assign(kelas ? { kelas: kelas } : {}, ringkas ? { ringkas: true } : {}));
+    K.sesi = r.sesi; K.radius = r.set.radius;
+    if (ringkas) {
+      // Hemat kuota: hanya status absen terbaru (juga dari HP sekolah lain), tanpa data wajah.
+      const st = {}; r.siswa.forEach(x => st[x.id] = x);
+      K.siswa.forEach(x => { const b = st[x.id]; if (b) { x.masuk = b.masuk || x.masuk; x.pulang = b.pulang || x.pulang; } });
+      if (r.siswa.filter(x => x.ada).length === K.siswa.length) return;
+    }
+    if (ringkas) return muatData(false);
+    K.siswa = r.siswa.filter(x => x.wajah && x.wajah.length === 128);
+    const j = $('#kj'); if (j) j.textContent = (K.sesi ? 'Absen ' + K.sesi : 'Absen ditutup') + ' · ' + (kelas || 'semua kelas');
+  };
+  const muatLok = async () => { try { const p = await lokasiHP(); K.lok = { lat: p.lat, lng: p.lng, acc: p.acc }; } catch (e) { toast(e.message, true); } };
+  try {
+    await muatData();
+    if (K.radius) await muatLok();
+    await muatFace();
+    await bukaKamera($('#kvid'));
+  } catch (e) { hasil('no', 'Belum bisa mulai', esc(e.message)); return; }
+  try { if (navigator.wakeLock) navigator.wakeLock.request('screen'); } catch (e) { }
+  const segar = () => { S.timer.push(setTimeout(async () => { try { await muatData(true); if (K.radius) await muatLok(); } catch (e) { } segar(); }, 60000)); };
+  segar();
+  const jam = () => { const d = new Date(), j = $('#kjam'); if (!j) return; j.textContent = pad(d.getHours()) + ':' + pad(d.getMinutes()); S.timer.push(setTimeout(jam, 15000)); };
+  jam();
+  const siap = () => hasil('', K.sesi ? 'Silakan menghadap kamera' : 'Absen sedang ditutup', K.sesi ? K.siswa.length + ' wajah siswa siap dikenali' : 'Absen dibuka sesuai jam di Pengaturan');
+  siap();
+  const opt = new faceapi.TinyFaceDetectorOptions({ inputSize: 320, scoreThreshold: 0.5 });
+  const v = $('#kvid');
+  const catat = (x, teks) => {
+    K.n++; const l = $('#klog'); if (!l) return;
+    l.insertAdjacentHTML('afterbegin', `<div><span>${esc(x.nama)} <small class="muted">${esc(x.kelas)}</small></span><b>${esc(teks)}</b></div>`);
+    while (l.children.length > 8) l.lastChild.remove();
+    $('#kn').textContent = K.n + ' siswa';
+  };
+  const putar = async () => {
+    if (!document.body.contains(v) || !S.kamera) return;
+    try {
+      if (K.sesi && !K.kirim && Date.now() > K.jeda) {
+        const f = await faceapi.detectSingleFace(v, opt).withFaceLandmarks().withFaceDescriptor();
+        if (!f) { K.calon = null; K.kali = 0; K.asing = 0; }
+        else {
+          const c = cocokWajah(Array.from(f.descriptor), K.siswa);
+          if (!c) {
+            K.calon = null; K.kali = 0;
+            if (++K.asing >= 4) { hasil('no', 'Wajah belum dikenali', 'Mendekat ke kamera di tempat terang. Bila belum terdaftar, daftarkan dulu di menu Absen wajah.'); K.asing = 0; K.jeda = Date.now() + 1500; }
+          } else {
+            K.asing = 0;
+            if (K.calon === c.siswa.id) K.kali++; else { K.calon = c.siswa.id; K.kali = 1; }
+            const x = c.siswa;
+            if (K.kali >= KIOS_FRAME) {
+              K.calon = null; K.kali = 0;
+              if (x[K.sesi] || K.baru[x.id + K.sesi]) {
+                hasil('sdh', esc(x.nama), 'Sudah absen ' + esc(K.sesi) + ' pukul ' + esc(x[K.sesi] || K.baru[x.id + K.sesi]));
+                K.jeda = Date.now() + 2500;
+              } else {
+                K.kirim = true; hasil('', esc(x.nama), 'Mencatat absen...');
+                try {
+                  const r = await api('kiosAbsen', Object.assign({ nisn: x.id, wajah: Array.from(f.descriptor) }, K.lok || {}));
+                  const w = r.waktu || '';
+                  x[r.sesi || K.sesi] = w || 'tadi'; K.baru[x.id + K.sesi] = w || 'tadi';
+                  if (r.sudah) hasil('sdh', esc(x.nama), 'Sudah absen ' + esc(r.sesi) + ' sebelumnya');
+                  else { hasil('ok', '✓ ' + esc(x.nama), esc(x.kelas) + ' · absen ' + esc(r.sesi) + ' pukul ' + esc(w) + ' WIT'); catat(x, w); try { navigator.vibrate && navigator.vibrate(120); } catch (e) { } }
+                } catch (e) { hasil('no', 'Belum tercatat', esc(e.message)); }
+                K.kirim = false; K.jeda = Date.now() + 2500;
+              }
+            }
+          }
+        }
+      } else if (Date.now() > K.jeda && !K.kirim) siap();
+      if (Date.now() > K.jeda && !K.kirim && $('#khasil') && /ok|sdh|no/.test($('#khasil').className) && !K.calon) siap();
+    } catch (e) { }
+    S.timer.push(setTimeout(putar, 250));
+  };
+  putar();
+}
+
 function absenPin(app) {
   const ab = bingkaiAbsen(app, 3, `<form class="card" id="fp"><h2>Absen dengan PIN</h2><label class="f">PIN<input class="inp" name="pin" type="password" inputmode="numeric" maxlength="6" required autocomplete="current-password"></label><button class="btn" style="width:100%">Kirim absen</button></form>`);
   $('#fp', ab).onsubmit = e => { e.preventDefault(); kirimAbsen(app, { metode: 'pin', pin: fe(e.target, 'pin').value }); };
