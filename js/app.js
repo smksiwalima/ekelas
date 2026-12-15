@@ -560,7 +560,7 @@ async function vHariIni(el) {
     const r = await api('hariIni', { kelas: k });
     const m = r.siswa.filter(s => s.masuk).length, p = r.siswa.filter(s => s.pulang).length;
     $('#hi').innerHTML = `<div class="kpis"><div class="card kpi"><span>Absen masuk</span><strong>${m} / ${r.siswa.length}</strong></div><div class="card kpi"><span>Absen pulang</span><strong>${p} / ${r.siswa.length}</strong></div><div class="card kpi"><span>Belum absen masuk</span><strong>${r.siswa.length - m}</strong><em>termasuk yang sudah dikoreksi sakit atau izin</em></div></div>
-    <div class="card scroll"><table class="stack"><thead><tr><th>Nama</th><th>Masuk</th><th>Pulang</th><th>Cara</th><th>Koreksi</th></tr></thead><tbody>${r.siswa.map(s => `<tr><td data-l="Nama"><b>${esc(s.nama)}</b><br><small class="muted">${esc(s.id)}</small></td><td data-l="Masuk">${s.masuk ? `<span class="st s-ok">${esc(s.masuk)}</span>` : '<span class="st s-abu">belum</span>'}</td><td data-l="Pulang">${s.pulang ? `<span class="st s-ok">${esc(s.pulang)}</span>` : '<span class="st s-abu">belum</span>'}</td><td data-l="Cara">${esc(/^kios/.test(s.metode) ? 'Wajah (HP sekolah)' : { sidik: 'Sidik jari', wajah: 'Wajah', pin: 'PIN' }[s.metode] || '')}</td><td data-l="Koreksi">${s.koreksi ? `<span class="c1 ${WARNA[s.koreksi]}">${s.koreksi}</span> ${ARTI[s.koreksi]}` : ''}</td></tr>`).join('') || `<tr><td colspan="5">${kosong('Belum ada siswa di kelas ini')}</td></tr>`}</tbody></table></div>`;
+    <div class="card scroll"><table class="stack"><thead><tr><th>Nama</th><th>Masuk</th><th>Pulang</th><th>Cara</th><th>Koreksi</th></tr></thead><tbody>${r.siswa.map(s => `<tr><td data-l="Nama"><b>${esc(s.nama)}</b><br><small class="muted">${esc(s.id)}</small></td><td data-l="Masuk">${s.masuk ? `<span class="st s-ok">${esc(s.masuk)}</span>` : '<span class="st s-abu">belum</span>'}</td><td data-l="Pulang">${s.pulang ? `<span class="st s-ok">${esc(s.pulang)}</span>` : '<span class="st s-abu">belum</span>'}</td><td data-l="Cara">${esc(/^kios-cek/.test(s.metode) ? 'Wajah (HP sekolah, dicek petugas)' : /^kios/.test(s.metode) ? 'Wajah (HP sekolah)' : { sidik: 'Sidik jari', wajah: 'Wajah', pin: 'PIN' }[s.metode] || '')}</td><td data-l="Koreksi">${s.koreksi ? `<span class="c1 ${WARNA[s.koreksi]}">${s.koreksi}</span> ${ARTI[s.koreksi]}` : ''}</td></tr>`).join('') || `<tr><td colspan="5">${kosong('Belum ada siswa di kelas ini')}</td></tr>`}</tbody></table></div>`;
   };
   $('#pk').onchange = () => muat().catch(gagal);
   await muat();
@@ -1368,7 +1368,9 @@ function daftarWajahModal(lanjut) {
 // ===================================================================
 // ABSEN WAJAH DI HP SEKOLAH (KIOS)
 // ===================================================================
-const KIOS_COCOK = 0.45, KIOS_SELISIH = 0.06, KIOS_FRAME = 3;
+// Jarak wajah: makin kecil makin mirip. <= COCOK langsung tercatat; <= CEK ditanyakan ke petugas (tekan Ya).
+const KIOS_COCOK = 0.45, KIOS_CEK = 0.55, KIOS_SELISIH = 0.06, KIOS_SELISIH_CEK = 0.04, KIOS_FRAME = 3;
+const mirip = j => Math.max(0, Math.round((1 - j) * 100)) + '%';
 function gayaKios() {
   if ($('#gkios')) return;
   const st = document.createElement('style'); st.id = 'gkios';
@@ -1419,7 +1421,7 @@ async function vKios(el) {
   $('#kmulai').onclick = () => kiosLayar(pilihKelas());
 }
 function kiosDaftarModal(x, selesai) {
-  const d = modal(`<div id="kdw"></div><p class="muted small">Pastikan yang di depan kamera adalah <b>${esc(x.nama)}</b> (${esc(x.kelas)}).</p><button class="btn g" id="kbatal" style="width:100%;margin-top:6px">Batal</button>`, { tanpaFokus: true, tetap: true });
+  const d = modal(`<div id="kdw"></div><p class="muted small">Pastikan yang di depan kamera adalah <b>${esc(x.nama)}</b> (${esc(x.kelas)}). Daftarkan di tempat HP sekolah nanti diletakkan, wajah menghadap cahaya (jangan membelakangi jendela), dan pakai kacamata seperti sehari-hari.</p><button class="btn g" id="kbatal" style="width:100%;margin-top:6px">Batal</button>`, { tanpaFokus: true, tetap: true });
   let batal = false;
   $('#kbatal', d).onclick = () => { batal = true; tutupKamera(); tutupModal(); };
   rekamWajah($('#kdw', d), 'Daftarkan wajah ' + esc(namaDepan(x.nama)), true)
@@ -1427,7 +1429,7 @@ function kiosDaftarModal(x, selesai) {
     .then(r => { tutupModal(); toast('Wajah ' + x.nama + ' terdaftar'); selesai(r.wajah); })
     .catch(e => { tutupKamera(); tutupModal(); if (!batal && e) gagal(e); });
 }
-/** Mencari siswa dengan wajah paling mirip. Hanya diterima bila cukup dekat dan jelas lebih mirip daripada calon kedua. */
+/** Mencari siswa dengan wajah paling mirip. Mengembalikan calon terdekat, jaraknya, dan jarak calon kedua. */
 function cocokWajah(desk, daftar) {
   let a = null, da = 9, db = 9;
   for (const x of daftar) {
@@ -1436,7 +1438,22 @@ function cocokWajah(desk, daftar) {
     const j = Math.sqrt(s);
     if (j < da) { db = da; da = j; a = x; } else if (j < db) db = j;
   }
-  return a && da <= KIOS_COCOK && db - da >= KIOS_SELISIH ? { siswa: a, jarak: da } : null;
+  if (!a) return null;
+  const sel = db - da;
+  return { siswa: a, jarak: da, yakin: da <= KIOS_COCOK && sel >= KIOS_SELISIH, ragu: da <= KIOS_CEK && sel >= KIOS_SELISIH_CEK };
+}
+/** Terang rata-rata wajah dan seluruh gambar (0-255), untuk memberi tahu bila wajah gelap atau membelakangi cahaya. */
+function terangWajah(video, box) {
+  try {
+    const W = 80, H = Math.round(80 * (video.videoHeight || 480) / (video.videoWidth || 640)), c = terangWajah.c || (terangWajah.c = document.createElement('canvas'));
+    c.width = W; c.height = H; const x = c.getContext('2d', { willReadFrequently: true }); x.drawImage(video, 0, 0, W, H);
+    const d = x.getImageData(0, 0, W, H).data, k = W / (video.videoWidth || 640);
+    const bx = Math.max(0, Math.floor(box.x * k)), by = Math.max(0, Math.floor(box.y * k)), bw = Math.min(W - bx, Math.ceil(box.width * k)), bh = Math.min(H - by, Math.ceil(box.height * k));
+    let semua = 0, wajah = 0, n = 0;
+    for (let i = 0; i < d.length; i += 4) semua += 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
+    for (let yy = by; yy < by + bh; yy++) for (let xx = bx; xx < bx + bw; xx++) { const i = (yy * W + xx) * 4; wajah += 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2]; n++; }
+    return n ? { wajah: wajah / n, semua: semua / (d.length / 4) } : null;
+  } catch (e) { return null; }
 }
 async function kiosLayar(kelas) {
   gayaKios();
@@ -1483,42 +1500,65 @@ async function kiosLayar(kelas) {
     while (l.children.length > 8) l.lastChild.remove();
     $('#kn').textContent = K.n + ' siswa';
   };
+  // Mencatat absen satu siswa. cek = true bila petugas mengonfirmasi wajah yang hampir cocok.
+  const catatAbsen = async (x, desk, cek) => {
+    if (x[K.sesi] || K.baru[x.id + K.sesi]) { hasil('sdh', esc(x.nama), 'Sudah absen ' + esc(K.sesi) + ' pukul ' + esc(x[K.sesi] || K.baru[x.id + K.sesi])); return; }
+    hasil('', esc(x.nama), 'Mencatat absen...');
+    try {
+      const r = await api('kiosAbsen', Object.assign({ nisn: x.id, wajah: desk, konfirmasi: !!cek }, K.lok || {}));
+      const w = r.waktu || '';
+      x[r.sesi || K.sesi] = w || 'tadi'; K.baru[x.id + K.sesi] = w || 'tadi';
+      if (r.sudah) hasil('sdh', esc(x.nama), 'Sudah absen ' + esc(r.sesi) + ' sebelumnya');
+      else { hasil('ok', '✓ ' + esc(x.nama), esc(x.kelas) + ' · absen ' + esc(r.sesi) + ' pukul ' + esc(w) + ' WIT'); catat(x, w); try { navigator.vibrate && navigator.vibrate(120); } catch (e) { } }
+    } catch (e) { hasil('no', 'Belum tercatat', esc(e.message)); }
+  };
+  // Wajah hampir cocok: petugas memastikan dengan menekan Ya.
+  const tanya = (c, desk) => new Promise(ok => {
+    const h = $('#khasil'); if (!h) return ok(false);
+    h.className = 'hasil';
+    h.innerHTML = `<h2>${esc(c.siswa.nama)}?</h2><p class="muted">${esc(c.siswa.kelas)} · kemiripan ${mirip(c.jarak)}. Petugas, pastikan ini siswa yang benar.</p><div style="display:flex;gap:8px;margin-top:10px"><button class="btn" id="kya" style="flex:1">Ya, catat</button><button class="btn g" id="kbukan" style="flex:1">Bukan</button></div>`;
+    const t = setTimeout(() => ok(false), 12000); S.timer.push(t);
+    $('#kya').onclick = () => { clearTimeout(t); ok(true); };
+    $('#kbukan').onclick = () => { clearTimeout(t); ok(false); };
+  });
   const putar = async () => {
     if (!document.body.contains(v) || !S.kamera) return;
     try {
-      if (K.sesi && !K.kirim && Date.now() > K.jeda) {
+      if (!K.sesi) { if (Date.now() > K.jeda) siap(); }
+      else if (!K.siswa.length) { hasil('no', 'Belum ada wajah terdaftar', (kelas ? 'Kelas ' + esc(kelas) : 'Semua kelas') + ': belum ada siswa yang wajahnya didaftarkan. Tekan Selesai, lalu Daftarkan wajah siswa.'); }
+      else if (!K.kirim && Date.now() > K.jeda) {
         const f = await faceapi.detectSingleFace(v, opt).withFaceLandmarks().withFaceDescriptor();
-        if (!f) { K.calon = null; K.kali = 0; K.asing = 0; }
+        if (!f) { K.calon = null; K.kali = 0; K.asing = 0; if (/ok|sdh|no/.test(($('#khasil') || {}).className || '')) siap(); }
         else {
-          const c = cocokWajah(Array.from(f.descriptor), K.siswa);
-          if (!c) {
-            K.calon = null; K.kali = 0;
-            if (++K.asing >= 4) { hasil('no', 'Wajah belum dikenali', 'Mendekat ke kamera di tempat terang. Bila belum terdaftar, daftarkan dulu di menu Absen wajah.'); K.asing = 0; K.jeda = Date.now() + 1500; }
-          } else {
+          const desk = Array.from(f.descriptor), c = cocokWajah(desk, K.siswa);
+          const kunci = c && (c.yakin ? 'y' : c.ragu ? 'r' : '') + c.siswa.id;
+          if (c && (c.yakin || c.ragu)) {
             K.asing = 0;
-            if (K.calon === c.siswa.id) K.kali++; else { K.calon = c.siswa.id; K.kali = 1; }
-            const x = c.siswa;
-            if (K.kali >= KIOS_FRAME) {
-              K.calon = null; K.kali = 0;
-              if (x[K.sesi] || K.baru[x.id + K.sesi]) {
-                hasil('sdh', esc(x.nama), 'Sudah absen ' + esc(K.sesi) + ' pukul ' + esc(x[K.sesi] || K.baru[x.id + K.sesi]));
-                K.jeda = Date.now() + 2500;
-              } else {
-                K.kirim = true; hasil('', esc(x.nama), 'Mencatat absen...');
-                try {
-                  const r = await api('kiosAbsen', Object.assign({ nisn: x.id, wajah: Array.from(f.descriptor) }, K.lok || {}));
-                  const w = r.waktu || '';
-                  x[r.sesi || K.sesi] = w || 'tadi'; K.baru[x.id + K.sesi] = w || 'tadi';
-                  if (r.sudah) hasil('sdh', esc(x.nama), 'Sudah absen ' + esc(r.sesi) + ' sebelumnya');
-                  else { hasil('ok', '✓ ' + esc(x.nama), esc(x.kelas) + ' · absen ' + esc(r.sesi) + ' pukul ' + esc(w) + ' WIT'); catat(x, w); try { navigator.vibrate && navigator.vibrate(120); } catch (e) { } }
-                } catch (e) { hasil('no', 'Belum tercatat', esc(e.message)); }
-                K.kirim = false; K.jeda = Date.now() + 2500;
-              }
+            if (K.calon === kunci) K.kali++; else { K.calon = kunci; K.kali = 1; }
+            if (c.yakin && K.kali >= KIOS_FRAME) {
+              K.calon = null; K.kali = 0; K.kirim = true;
+              await catatAbsen(c.siswa, desk, false);
+              K.kirim = false; K.jeda = Date.now() + 2500;
+            } else if (!c.yakin && K.kali >= 2) {
+              K.calon = null; K.kali = 0; K.kirim = true;
+              if (c.siswa[K.sesi] || K.baru[c.siswa.id + K.sesi]) await catatAbsen(c.siswa, desk, true);
+              else if (await tanya(c, desk)) await catatAbsen(c.siswa, desk, true);
+              else hasil('', 'Silakan menghadap kamera', 'Siswa berikutnya');
+              K.kirim = false; K.jeda = Date.now() + 1500;
+            }
+          } else {
+            K.calon = null; K.kali = 0;
+            if (++K.asing >= 4) {
+              K.asing = 0; K.jeda = Date.now() + 1800;
+              const t = f.detection && f.detection.box ? terangWajah(v, f.detection.box) : null;
+              const gelap = t && (t.wajah < 70 || t.semua - t.wajah > 45);
+              const dekat = c ? 'Paling mirip: ' + esc(c.siswa.nama) + ' (' + esc(c.siswa.kelas) + '), kemiripan ' + mirip(c.jarak) + ', perlu ' + mirip(KIOS_CEK) + '. ' : '';
+              if (gelap) hasil('no', 'Wajah terlalu gelap', dekat + 'Jangan membelakangi jendela atau atap terang. Hadapkan wajah ke arah cahaya, atau pindahkan HP.');
+              else hasil('no', 'Wajah belum dikenali', dekat + 'Lepas topi atau masker, lihat lurus ke kamera dari jarak sekitar 40 cm. Bila belum terdaftar, daftarkan dulu.');
             }
           }
         }
-      } else if (Date.now() > K.jeda && !K.kirim) siap();
-      if (Date.now() > K.jeda && !K.kirim && $('#khasil') && /ok|sdh|no/.test($('#khasil').className) && !K.calon) siap();
+      }
     } catch (e) { }
     S.timer.push(setTimeout(putar, 250));
   };
