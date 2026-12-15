@@ -616,6 +616,8 @@ async function vRekap(el) {
 function tabelHitung(c) {
   return `<table class="pt"><tr><th>Hadir</th><th>Sakit</th><th>Izin</th><th>Alpa</th><th>Bolos</th><th>Kehadiran</th></tr><tr><td>${c.H + c.T}</td><td>${c.S}</td><td>${c.I}</td><td>${c.A}</td><td>${c.B}</td><td>${c.persen}%</td></tr></table>`;
 }
+/** Baris NIP di bawah nama penanda tangan; tidak tampil bila NIP kosong. */
+const nipHTML = nip => String(nip || '').trim() ? `<br>NIP. ${esc(String(nip).trim())}` : '';
 function suratPanggilan(s, R) {
   const set = R.set || {}, wali = S.user.wali_kelas === R.kelas ? S.user.nama : '';
   return `<div class="paper hal">${kop(set)}
@@ -628,7 +630,7 @@ function suratPanggilan(s, R) {
   <p>Jumlah tersebut telah melewati batas yang ditetapkan sekolah (${esc(s.peringatan.join(', '))}). Oleh karena itu, kami mengundang Bapak/Ibu untuk hadir di sekolah pada:</p>
   <p style="margin-left:20px">Hari/tanggal: ..............................................<br>Pukul: ..............................................<br>Tempat: Ruang Program Keahlian RPL dan TJKT</p>
   <p>Mengingat pentingnya hal ini bagi masa depan putra/putri Bapak/Ibu, kami mohon Bapak/Ibu dapat hadir tepat waktu. Atas perhatian dan kerja samanya, kami ucapkan terima kasih.</p>
-  <div class="ttd"><div>Wali Kelas ${esc(R.kelas)}<br><br><br><br><b>${esc(wali || '(..............................)')}</b></div><div>Kepala Program Keahlian<br><br><br><br><b>${esc(set.nama_kaprodi || '(..............................)')}</b></div></div></div>`;
+  <div class="ttd"><div>Wali Kelas ${esc(R.kelas)}<br><br><br><br><b>${esc(wali || '(..............................)')}</b></div><div>Kepala Program Keahlian<br><br><br><br><b>${esc(set.nama_kaprodi || '(..............................)')}</b>${nipHTML(set.nip_kaprodi)}</div></div></div>`;
 }
 function rekapKelasHTML(R) {
   return `<div class="paper">${kop(R.set)}<p style="text-align:center"><b>REKAP KEHADIRAN SISWA KELAS ${esc(R.kelas)}<br>${blnID(R.bulan).toUpperCase()}</b></p>
@@ -726,7 +728,7 @@ async function vMapelDetail(el, id) {
   const [rm, rt, rmat] = await Promise.all([api('mapel'), api('tugas', { mapel: id }), api('materi', { mapel: id })]);
   const m = rm.mapel.find(x => x.id === id) || { nama: 'Mapel', id: id };
   el.innerHTML = `<div class="hd"><div><a href="#/lms/mapel" class="small">Kembali ke daftar mapel</a><h1>${esc(m.nama)} · ${esc(m.kelas || '')}</h1><p>${esc(m.guru || '')}</p></div><div style="display:flex;gap:8px;flex-wrap:wrap">${isStaf() ? '<button class="btn g" id="umapel">Ubah mapel</button><button class="btn g" id="hmapel">Hapus mapel</button>' : ''}<button class="btn" id="btugas">Tambah tugas</button></div></div>
-  <div class="g2"><div class="card"><h2>Tugas berjenjang</h2><div class="sub">Tugas berikutnya terbuka bagi siswa setelah tugas sebelumnya Anda periksa dan beri nilai.</div><div class="rows">${rt.tugas.map(t => `<div><span class="num">${esc(t.urutan)}</span><span><b>${esc(t.judul)}</b><small>${t.tenggat ? 'Tenggat ' + tglID(t.tenggat) + ' · ' : ''}${t.terkumpul}/${t.siswa} mengumpulkan · ${t.dinilai} dinilai</small><div class="bar"><i style="width:${t.siswa ? t.dinilai / t.siswa * 100 : 0}%"></i></div></span><span style="display:flex;gap:6px"><button class="btn g k" data-ut="${esc(t.id)}">Ubah</button><button class="btn g k" data-ht="${esc(t.id)}">Hapus</button></span></div>`).join('') || kosong('Belum ada tugas')}</div></div>
+  <div class="g2"><div class="card"><h2>Tugas berjenjang</h2><div class="sub">Tugas berikutnya terbuka bagi siswa setelah tugas sebelumnya Anda periksa dan beri nilai.</div><div class="rows">${rt.tugas.map(t => `<div><span class="num">${esc(t.urutan)}</span><span><b>${esc(t.judul)}</b><small>${t.tenggat ? 'Tenggat ' + tglID(t.tenggat) + ' · ' : ''}${t.terkumpul}/${t.siswa} mengumpulkan · ${t.dinilai} dinilai${t.tempel === 'tidak' ? ' · tempel dilarang' : ''}</small><div class="bar"><i style="width:${t.siswa ? t.dinilai / t.siswa * 100 : 0}%"></i></div></span><span style="display:flex;gap:6px"><button class="btn g k" data-ut="${esc(t.id)}">Ubah</button><button class="btn g k" data-ht="${esc(t.id)}">Hapus</button></span></div>`).join('') || kosong('Belum ada tugas')}</div></div>
   <div class="card"><div class="ch"><div><h2>Materi</h2><div class="sub">Bahan bacaan, tautan video, atau berkas</div></div><button class="btn k" id="bmateri">Tambah materi</button></div><div class="rows">${rmat.materi.map(x => `<div><span class="mini">MT</span><span><b>${esc(x.judul)}</b><small>${esc(x.isi).slice(0, 120)}</small>${x.tautan ? `<a class="small" href="${esc(x.tautan)}" target="_blank" rel="noopener">Buka tautan</a> ` : ''}${x.file_url ? `<a class="small" href="${esc(x.file_url)}" target="_blank" rel="noopener">Buka berkas</a>` : ''}</span><button class="btn g k" data-hm="${esc(x.id)}">Hapus</button></div>`).join('') || kosong('Belum ada materi')}</div></div></div>`;
   $('#btugas').onclick = () => formTugas(id);
   $$('[data-ut]').forEach(b => b.onclick = () => formTugas(id, rt.tugas.find(t => t.id === b.dataset.ut)));
@@ -746,18 +748,24 @@ function formTugas(mapel, t) {
     <label class="f">Judul<input class="inp" name="judul" required value="${esc(t.judul || '')}"></label>
     <label class="f">Petunjuk pengerjaan<textarea class="inp" name="deskripsi">${esc(t.deskripsi || '')}</textarea></label>
     <label class="f">Tenggat (boleh kosong)<input class="inp" type="date" name="tenggat" value="${esc(t.tenggat || '')}"></label>
+    <label class="chk"><input type="checkbox" name="tolakTempel" ${t.tempel === 'tidak' ? 'checked' : ''}> Larang menempel (paste) jawaban, siswa harus mengetik sendiri</label>
     <div style="display:flex;gap:8px"><button class="btn">Simpan</button><button type="button" class="btn g" data-tutup>Batal</button></div></form>`);
-  $('#ft', d).onsubmit = e => { e.preventDefault(); const f = e.target; sibuk($('.btn', f), async () => { await api('tugasSimpan', { id: t.id, mapel: mapel, judul: fe(f, 'judul').value, deskripsi: fe(f, 'deskripsi').value, tenggat: fe(f, 'tenggat').value }); tutupModal(); toast('Tugas tersimpan'); rute(); }); };
+  $('#ft', d).onsubmit = e => { e.preventDefault(); const f = e.target; sibuk($('.btn', f), async () => { await api('tugasSimpan', { id: t.id, mapel: mapel, judul: fe(f, 'judul').value, deskripsi: fe(f, 'deskripsi').value, tenggat: fe(f, 'tenggat').value, tolakTempel: fe(f, 'tolakTempel').checked }); tutupModal(); toast('Tugas tersimpan'); rute(); }); };
+}
+/** Label penyaring jawaban: hanya petunjuk untuk guru, bukan bukti. */
+function tandaHTML(tanda) {
+  return (tanda || []).length ? `<div class="tanda" style="display:flex;flex-wrap:wrap;gap:6px;margin-top:6px">${tanda.map(x => `<span class="st ${x.w ? 's-or' : 's-abu'}">${x.w ? '⚠ ' : ''}${esc(x.t)}</span>`).join('')}</div>` : '';
 }
 async function vPeriksa(el) {
   const r = await api('antrean');
-  el.innerHTML = `<div class="hd"><div><h1>Periksa tugas</h1><p>Batas periksa ${r.batas} hari sejak dikumpulkan. Siswa tidak bisa lanjut ke tugas berikutnya sebelum Anda memberi nilai.</p></div><span class="pill">${r.antrean.length} menunggu</span></div>
-  <div class="card"><div class="rows">${r.antrean.map(k => `<div><span class="mini">${esc(inisial(k.siswa))}</span><span><b>${esc(k.siswa)}</b> · ${esc(k.kelas)}<small>${esc(k.mapel)} · Tugas ${esc(k.urutan)}: ${esc(k.tugas)} · dikumpulkan ${esc(k.waktu.slice(0, 16))}</small></span><span style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;justify-content:end"><span class="st ${k.sisa < 0 ? 's-red' : k.sisa === 0 ? 's-or' : 's-ok'}">${k.sisa < 0 ? 'Terlambat ' + -k.sisa + ' hari' : k.sisa === 0 ? 'Hari terakhir' : 'Sisa ' + k.sisa + ' hari'}</span><button class="btn k" data-k="${esc(k.id)}">Periksa</button></span></div>`).join('') || kosong('Tidak ada tugas yang menunggu. Terima kasih!')}</div></div>`;
+  el.innerHTML = `<div class="hd"><div><h1>Periksa tugas</h1><p>Batas periksa ${r.batas} hari sejak dikumpulkan. Siswa tidak bisa lanjut ke tugas berikutnya sebelum Anda memberi nilai. Label ⚠ hanya petunjuk (ditempel, pindah tab, terlalu cepat, mirip teman), bukan bukti: Bapak/Ibu yang memutuskan.</p></div><span class="pill">${r.antrean.length} menunggu</span></div>
+  <div class="card"><div class="rows">${r.antrean.map(k => `<div><span class="mini">${esc(inisial(k.siswa))}</span><span><b>${esc(k.siswa)}</b> · ${esc(k.kelas)}<small>${esc(k.mapel)} · Tugas ${esc(k.urutan)}: ${esc(k.tugas)} · dikumpulkan ${esc(k.waktu.slice(0, 16))}</small>${tandaHTML(k.tanda)}</span><span style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;justify-content:end"><span class="st ${k.sisa < 0 ? 's-red' : k.sisa === 0 ? 's-or' : 's-ok'}">${k.sisa < 0 ? 'Terlambat ' + -k.sisa + ' hari' : k.sisa === 0 ? 'Hari terakhir' : 'Sisa ' + k.sisa + ' hari'}</span><button class="btn k" data-k="${esc(k.id)}">Periksa</button></span></div>`).join('') || kosong('Tidak ada tugas yang menunggu. Terima kasih!')}</div></div>`;
   $$('[data-k]').forEach(b => b.onclick = () => formNilai(r.antrean.find(k => k.id === b.dataset.k)));
 }
 function formNilai(k) {
   const gambar = /thumbnail/.test(k.file_url || '');
   const d = modal(`<form id="fn"><h2>${esc(k.siswa)} · Tugas ${esc(k.urutan)}</h2><div class="sub">${esc(k.mapel)} · ${esc(k.tugas)}</div>
+    ${(k.tanda || []).length ? `<div class="tanda" style="margin:8px 0">${tandaHTML(k.tanda)}<small class="muted" style="display:block;margin-top:6px">Petunjuk saja. Bila ragu, minta siswa menjelaskan jawabannya secara lisan atau pilih Minta perbaikan.</small></div>` : ''}
     ${k.jawaban ? `<div class="jawab">${esc(k.jawaban)}</div>` : ''}
     ${k.tautan ? `<p><a href="${esc(k.tautan)}" target="_blank" rel="noopener">Buka tautan jawaban</a></p>` : ''}
     ${k.file_url ? (gambar ? `<a href="${esc(k.file_url)}" target="_blank" rel="noopener"><img class="foto" src="${esc(k.file_url)}" alt="Lampiran jawaban" referrerpolicy="no-referrer"></a>` : `<p><a href="${esc(k.file_url)}" target="_blank" rel="noopener">Buka berkas jawaban</a></p>`) : ''}
@@ -895,7 +903,7 @@ function sertifikatHTML(c, R) {
   return `<div class="hal" style="padding:4mm"><div class="cert"><img src="${LOGO}" alt=""><small>${esc((s.nama_sekolah || '').toUpperCase())}</small><small>PROGRAM KEAHLIAN RPL DAN TJKT</small>
   <h3>Sertifikat Kehadiran Terbaik</h3><p>diberikan kepada</p><div class="nm">${esc(c.nama)}</div><p>Kelas ${esc(c.kelas)} · NISN ${esc(c.id)}</p>
   <p>atas kehadiran ${c.hadir}% tanpa alpa, tanpa bolos, dan tanpa catatan sikap pada semester yang dimulai ${tglID(R.semester)}. Teruslah menjadi teladan bagi teman-temanmu.</p>
-  <div class="ttd" style="max-width:640px;margin:26px auto 0;width:100%"><div>Kepala Sekolah<br><br><br><b>${esc(s.nama_kepsek || '(....................)')}</b></div><div>Langgur, ${tglID(hariIni())}<br>Kepala Program Keahlian<br><br><b>${esc(s.nama_kaprodi || '(....................)')}</b></div></div></div></div>`;
+  <div class="ttd" style="max-width:640px;margin:26px auto 0;width:100%"><div>Kepala Sekolah<br><br><br><b>${esc(s.nama_kepsek || '(....................)')}</b>${nipHTML(s.nip_kepsek)}</div><div>Langgur, ${tglID(hariIni())}<br>Kepala Program Keahlian<br><br><b>${esc(s.nama_kaprodi || '(....................)')}</b>${nipHTML(s.nip_kaprodi)}</div></div></div></div>`;
 }
 
 // ===================================================================
@@ -1149,7 +1157,7 @@ function formatKalender() {
   ]);
 }
 const KELOMPOK_ATUR = [
-  ['Identitas sekolah', [['nama_sekolah', 'Nama sekolah'], ['alamat_sekolah', 'Alamat'], ['nama_kaprodi', 'Nama Kepala Program Keahlian'], ['nama_kepsek', 'Nama Kepala Sekolah']]],
+  ['Identitas sekolah', [['nama_sekolah', 'Nama sekolah'], ['alamat_sekolah', 'Alamat'], ['nama_kaprodi', 'Nama Kepala Program Keahlian'], ['nip_kaprodi', 'NIP Kepala Program Keahlian (boleh kosong)'], ['nama_kepsek', 'Nama Kepala Sekolah'], ['nip_kepsek', 'NIP Kepala Sekolah (boleh kosong)']]],
   ['Jam absen (WIT)', [['jam_masuk_mulai', 'Absen masuk dibuka', 'time'], ['jam_masuk_selesai', 'Absen masuk ditutup', 'time'], ['jam_pulang_mulai', 'Absen pulang dibuka', 'time'], ['jam_pulang_selesai', 'Absen pulang ditutup', 'time'], ['pulang_awal_hari', 'Hari pulang awal rutin (5 = Jumat; kosongkan bila tidak ada)'], ['jam_pulang_awal_mulai', 'Hari pulang awal: absen pulang dibuka', 'time'], ['jam_pulang_awal_selesai', 'Hari pulang awal: absen pulang ditutup', 'time']]],
   ['Peringatan keras (per semester)', [['batas_sakit', 'Sakit lebih dari', 'number'], ['batas_izin', 'Izin lebih dari', 'number'], ['batas_alpa', 'Alpa lebih dari', 'number'], ['batas_bolos', 'Bolos lebih dari', 'number']]],
   ['LMS dan sertifikat', [['tugas_berjenjang', 'Tugas berjenjang', 'yatidak'], ['batas_periksa_hari', 'Batas hari guru memeriksa tugas', 'number'], ['sertifikat_min_hadir', 'Kehadiran minimal penerima sertifikat (%)', 'number']]],
@@ -1266,6 +1274,38 @@ async function vMapelSiswa(el, id) {
   <h3>Materi</h3>${rmat.materi.map(x => `<div class="it"><span class="ic">MT</span><span><b>${esc(x.judul)}</b><small>${esc(x.isi)}</small>${x.tautan ? `<a class="small" href="${esc(x.tautan)}" target="_blank" rel="noopener">Buka tautan</a> ` : ''}${x.file_url ? `<a class="small" href="${esc(x.file_url)}" target="_blank" rel="noopener">Buka berkas</a>` : ''}</span></div>`).join('') || kosong('Belum ada materi')}`;
   $$('[data-t]').forEach(b => b.onclick = () => bukaTugas(rt.tugas.find(t => t.id === b.dataset.t)));
 }
+/** Catat cara jawaban diketik: jumlah huruf ditempel, diketik, lama mengetik, dan pindah tab. Tidak mengirim isi papan klip. */
+function pantauJawaban(form, larang) {
+  const ta = fe(form, 'jawaban'), berkas = form.querySelector('input[type=file]');
+  let pilihBerkas = false; // membuka pemilih berkas/kamera tidak dihitung pindah tab
+  if (berkas) { berkas.addEventListener('click', () => { pilihBerkas = true; }); berkas.addEventListener('change', () => setTimeout(() => { pilihBerkas = false; }, 1500)); window.addEventListener('focus', () => setTimeout(() => { pilihBerkas = false; }, 1500)); }
+  const j = { tempel: 0, tempelKali: 0, sekaligus: 0, ketik: 0, ms: 0, tab: 0 };
+  const mulai = Date.now(); let awal = 0, akhir = 0, pjg = ta.value.length, tempelan = false, terakhirPergi = 0;
+  const tolak = e => { e.preventDefault(); toast('Guru meminta jawaban tugas ini diketik sendiri, tidak boleh ditempel.', true); };
+  ta.addEventListener('paste', e => { if (larang) return tolak(e); tempelan = true; });
+  ta.addEventListener('drop', e => { if (larang) return tolak(e); tempelan = true; });
+  ta.addEventListener('beforeinput', e => { if (/FromPaste|FromDrop/.test(e.inputType || '')) { if (larang) return tolak(e); tempelan = true; } });
+  ta.addEventListener('input', e => {
+    const n = ta.value.length, tambah = n - pjg; pjg = n;
+    const kini = Date.now(); if (!awal) awal = kini; akhir = kini;
+    if (tambah > 0) {
+      if (tempelan || /FromPaste|FromDrop/.test(e.inputType || '')) { j.tempel += tambah; j.tempelKali++; }
+      else if (tambah > 30) j.sekaligus += tambah;
+      else j.ketik += tambah;
+    }
+    tempelan = false;
+  });
+  const pergi = () => {
+    if (!ta.isConnected) return lepas();
+    if (pilihBerkas) return;
+    const kini = Date.now(); if (kini - terakhirPergi > 1500) j.tab++;
+    terakhirPergi = kini;
+  };
+  const vis = () => { if (document.hidden) pergi(); };
+  const lepas = () => { document.removeEventListener('visibilitychange', vis); window.removeEventListener('blur', pergi); };
+  document.addEventListener('visibilitychange', vis); window.addEventListener('blur', pergi);
+  return () => Object.assign({}, j, { ms: akhir - awal, lama: Date.now() - mulai });
+}
 function bukaTugas(t) {
   const k = t.kumpul || {};
   const info = { kunci: 'Tugas ini masih terkunci. Selesaikan tugas sebelumnya dan tunggu guru memberi nilai.', tunggu: 'Jawabanmu sudah terkirim dan sedang menunggu diperiksa guru.', nilai: 'Nilai: ' + k.nilai };
@@ -1273,13 +1313,14 @@ function bukaTugas(t) {
   const d = modal(`<h2>Level ${esc(t.urutan)}: ${esc(t.judul)}</h2>${t.tenggat ? `<div class="sub">Tenggat ${tglID(t.tenggat)}</div>` : ''}
     ${t.deskripsi ? `<div class="jawab" style="margin:10px 0">${esc(t.deskripsi)}</div>` : ''}
     ${info[t.status] ? `<p><b>${esc(info[t.status])}</b></p>` : ''}${k.catatan_guru ? `<p class="muted">Catatan guru: ${esc(k.catatan_guru)}</p>` : ''}
-    ${bisa ? `<form id="fk"><label class="f">Jawaban<textarea class="inp" name="jawaban">${esc(t.status === 'revisi' ? k.jawaban || '' : '')}</textarea></label><label class="f">Tautan hasil kerja (boleh kosong)<input class="inp" name="tautan" type="url" placeholder="https://"></label>${kotakUnggah('fkf', 'Lampirkan foto atau PDF (boleh kosong)', 'image/*,application/pdf')}<button class="btn" style="width:100%;margin-top:12px">Kumpulkan</button></form>` : ''}
+    ${bisa ? `<form id="fk"><label class="f">Jawaban${t.tempel === 'tidak' ? '<small class="muted" style="display:block;font-weight:500">Guru meminta jawaban diketik sendiri. Menempel (paste) tidak bisa.</small>' : ''}<textarea class="inp" name="jawaban">${esc(t.status === 'revisi' ? k.jawaban || '' : '')}</textarea></label><label class="f">Tautan hasil kerja (boleh kosong)<input class="inp" name="tautan" type="url" placeholder="https://"></label>${kotakUnggah('fkf', 'Lampirkan foto atau PDF (boleh kosong)', 'image/*,application/pdf')}<button class="btn" style="width:100%;margin-top:12px">Kumpulkan</button></form>` : ''}
     <button class="btn g" data-tutup style="width:100%;margin-top:8px">Tutup</button>`, { tanpaFokus: true });
   if (!bisa) return;
   pasangPratinjau('fkf');
+  const jejak = pantauJawaban($('#fk', d), t.tempel === 'tidak');
   $('#fk', d).onsubmit = e => {
     e.preventDefault(); const f = e.target;
-    sibuk($('.btn', f), async () => { const file = await bacaBerkas($('#fkf').files[0], 1600); await api('kumpul', { tugas: t.id, jawaban: fe(f, 'jawaban').value, tautan: fe(f, 'tautan').value, file: file, namaFile: 'tugas-' + S.user.id }); tutupModal(); toast('Tugas terkirim. Tunggu guru memeriksa.'); rute(); });
+    sibuk($('.btn', f), async () => { const file = await bacaBerkas($('#fkf').files[0], 1600); await api('kumpul', { tugas: t.id, jejak: jejak(), jawaban: fe(f, 'jawaban').value, tautan: fe(f, 'tautan').value, file: file, namaFile: 'tugas-' + S.user.id }); tutupModal(); toast('Tugas terkirim. Tunggu guru memeriksa.'); rute(); });
   };
 }
 async function kelasKetua(el, sub) {
