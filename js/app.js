@@ -257,6 +257,7 @@ function pasangBerkasImpor(id, tx) {
 
 function kop(s) {
   s = s || {};
+  if (s.kop_gambar) return `<div class="kop" style="display:block;padding-bottom:6px"><img src="${esc(s.kop_gambar)}" alt="Kop surat" referrerpolicy="no-referrer" style="width:100%;max-height:48mm;object-fit:contain;display:block"></div>`;
   return `<div class="kop"><img src="${LOGO}" alt=""><div><b>${esc(s.nama_sekolah || 'SMK Siwa Lima St. Josep Langgur')}</b><small>Program Keahlian Rekayasa Perangkat Lunak dan Teknik Jaringan Komputer dan Telekomunikasi</small><small>${esc(s.alamat_sekolah || '')}</small></div></div>`;
 }
 
@@ -588,8 +589,8 @@ async function vRekap(el) {
     <div class="scroll"><table><thead><tr><th>Nama</th>${R.tanggal.map(t => `<th class="c">${+t.slice(8)}</th>`).join('')}<th class="c">S</th><th class="c">I</th><th class="c">A</th><th class="c">B</th><th class="c">% smt</th></tr></thead>
     <tbody>${R.siswa.map(s => `<tr><td style="white-space:nowrap"><b>${esc(s.nama)}</b>${s.sikap ? ` <span class="st s-or" title="Catatan sikap">${s.sikap} catatan</span>` : ''}</td>${R.tanggal.map(t => { const v = s.bulan[t] || '-'; return `<td class="c ${R.bisaKoreksi ? 'k' : ''}" data-n="${esc(s.id)}" data-t="${t}"><span class="c1 ${WARNA[v]}" title="${ARTI[v]}">${v}</span></td>`; }).join('')}
       <td class="c">${s.semester.S}</td><td class="c">${s.semester.I}</td><td class="c ${s.semester.A > R.batas.A ? 'red' : ''}">${s.semester.A}</td><td class="c ${s.semester.B > R.batas.B ? 'red' : ''}">${s.semester.B}</td><td class="c"><b>${s.semester.persen}%</b></td></tr>`).join('') || `<tr><td colspan="9">${kosong('Belum ada siswa')}</td></tr>`}</tbody></table></div>${R.tanggal.length ? '' : kosong('Belum ada hari sekolah di bulan ini')}</div>`;
-    $$('[data-surat]').forEach(b => b.onclick = () => cetak(suratPanggilan(R.siswa.find(s => s.id === b.dataset.surat), R)));
-    if ($('#semuaSurat')) $('#semuaSurat').onclick = () => cetak(w.map(s => suratPanggilan(s, R)).join(''));
+    $$('[data-surat]').forEach(b => b.onclick = () => formSurat([R.siswa.find(s => s.id === b.dataset.surat)], R));
+    if ($('#semuaSurat')) $('#semuaSurat').onclick = () => formSurat(w, R);
     $('#crekap').onclick = () => cetak(rekapKelasHTML(R), true);
     $('#xrekap').onclick = () => {
       const hit = s => { const c = { H: 0, T: 0, S: 0, I: 0, A: 0, B: 0 }; R.tanggal.forEach(t => { const v = s.bulan[t]; if (c[v] != null) c[v]++; }); return c; };
@@ -620,19 +621,65 @@ function tabelHitung(c) {
 }
 /** Baris NIP di bawah nama penanda tangan; tidak tampil bila NIP kosong. */
 const nipHTML = nip => String(nip || '').trim() ? `<br>NIP. ${esc(String(nip).trim())}` : '';
-function suratPanggilan(s, R) {
-  const set = R.set || {}, wali = S.user.wali_kelas === R.kelas ? S.user.nama : '';
+function suratPanggilan(s, R, isi) {
+  const set = R.set || {}, x = isi || {}, titik = '..............................................';
+  const wali = x.wali !== undefined ? x.wali : (set.nama_wali || (S.user.wali_kelas === R.kelas ? S.user.nama : ''));
   return `<div class="paper hal">${kop(set)}
-  <p style="text-align:right">Langgur, ${tglID(hariIni())}</p>
-  <p>Nomor: ........../SMK-SL/${new Date().getFullYear()}<br>Lampiran: -<br>Perihal: <b>Panggilan Orang Tua/Wali Siswa</b></p>
+  <p style="text-align:right">Langgur, ${tglID(x.tglSurat || hariIni())}</p>
+  <p>Nomor: ${x.nomor ? `<b>${esc(x.nomor)}</b>` : '........../SMK-SL/' + new Date().getFullYear()}<br>Lampiran: ${esc(x.lampiran || '-')}<br>Perihal: <b>Panggilan Orang Tua/Wali Siswa</b></p>
   <p>Kepada Yth.<br>Bapak/Ibu Orang Tua/Wali dari <b>${esc(s.nama)}</b><br>di tempat</p>
   <p>Dengan hormat,</p><p>Berdasarkan catatan kehadiran semester ini, putra/putri Bapak/Ibu:</p>
   <table style="margin:0 0 10px 20px"><tr><td style="border:0;padding:2px 10px 2px 0">Nama</td><td style="border:0;padding:2px">: <b>${esc(s.nama)}</b></td></tr><tr><td style="border:0;padding:2px 10px 2px 0">NISN</td><td style="border:0;padding:2px">: ${esc(s.id)}</td></tr><tr><td style="border:0;padding:2px 10px 2px 0">Kelas</td><td style="border:0;padding:2px">: ${esc(R.kelas)}</td></tr></table>
   <p>tercatat dengan rincian berikut:</p>${tabelHitung(s.semester)}
   <p>Jumlah tersebut telah melewati batas yang ditetapkan sekolah (${esc(s.peringatan.join(', '))}). Oleh karena itu, kami mengundang Bapak/Ibu untuk hadir di sekolah pada:</p>
-  <p style="margin-left:20px">Hari/tanggal: ..............................................<br>Pukul: ..............................................<br>Tempat: Ruang Program Keahlian RPL dan TJKT</p>
+  <p style="margin-left:20px">Hari/tanggal: ${x.hari ? `<b>${esc(x.hari)}</b>` : titik}<br>Pukul: ${x.pukul ? `<b>${esc(x.pukul)}</b>` : titik}<br>Tempat: ${x.tempat ? `<b>${esc(x.tempat)}</b>` : 'Ruang Program Keahlian RPL dan TJKT'}</p>
   <p>Mengingat pentingnya hal ini bagi masa depan putra/putri Bapak/Ibu, kami mohon Bapak/Ibu dapat hadir tepat waktu. Atas perhatian dan kerja samanya, kami ucapkan terima kasih.</p>
-  <div class="ttd"><div>Wali Kelas ${esc(R.kelas)}<br><br><br><br><b>${esc(wali || '(..............................)')}</b></div><div>Kepala Program Keahlian<br><br><br><br><b>${esc(set.nama_kaprodi || '(..............................)')}</b>${nipHTML(set.nip_kaprodi)}</div></div></div>`;
+  <div class="ttd"><div>Wali Kelas ${esc(R.kelas)}<br><br><br><br><b>${esc(wali || '(..............................)')}</b>${nipHTML(x.nipWali)}</div><div>Kepala Program Keahlian<br><br><br><br><b>${esc(set.nama_kaprodi || '(..............................)')}</b>${nipHTML(set.nip_kaprodi)}</div></div></div>`;
+}
+/** Nomor berikutnya: bagian nomor urut (angka saja di antara garis miring, bukan tahun) dinaikkan satu,
+ *  panjangnya tetap: 421.5/045/SMK-SL/XII/2026 -> 421.5/046/..., 800/010/... -> 800/011/..., 045/SMK-SL/2026 -> 046/... Tanpa nomor urut: tetap. */
+function nomorBerikut(n) {
+  const b = String(n || '').split('/');
+  // kode klasifikasi di depan (800, 421.5) dilewati: ambil angka terakhir sebelum bagian huruf pertama
+  let i = -1;
+  for (let k = 0; k < b.length && /^[\d.]+$/.test(b[k]); k++) if (/^\d{1,4}$/.test(b[k]) && !(b[k].length === 4 && +b[k] > 1900)) i = k;
+  if (i < 0) return String(n || '');
+  b[i] = String(+b[i] + 1).padStart(b[i].length, '0');
+  return b.join('/');
+}
+/** Isian sebelum cetak surat panggilan, supaya tidak ada titik-titik yang ditulis tangan. */
+function formSurat(list, R) {
+  const set = R.set || {}, lama = localStorage.getItem('ek_nomor_surat') || '';
+  const besok = new Date(Date.now() + 2 * 864e5), tglDef = besok.getFullYear() + '-' + String(besok.getMonth() + 1).padStart(2, '0') + '-' + String(besok.getDate()).padStart(2, '0');
+  let n = lama ? nomorBerikut(lama) : '';
+  const nomor = list.map((x, i) => { const v = n; if (n) n = nomorBerikut(n); return v; });
+  const d = modal(`<form id="fsp"><h2>Cetak surat panggilan orang tua</h2><div class="sub">${list.length === 1 ? esc(list[0].nama) + ' · ' + esc(R.kelas) : list.length + ' siswa · ' + esc(R.kelas)}. Isi sekali, lalu cetak tanpa titik-titik.</div>
+    <h3 style="margin:16px 0 8px;font-size:13px;letter-spacing:.06em;text-transform:uppercase;color:var(--or2)">Data surat</h3>${list.map((x, i) => `<label class="f">Nomor surat${list.length > 1 ? ' untuk ' + esc(x.nama) : ''} (dari TU)<input class="inp" name="nomor${i}" data-no="${i}" required value="${esc(nomor[i])}" placeholder="421.5/045/SMK-SL/XII/${new Date().getFullYear()}"></label>`).join('')}
+    ${list.length > 1 ? '<p class="muted small" style="margin-top:-4px">Nomor berikutnya terisi berurutan dari nomor pertama. Bisa diubah satu per satu.</p>' : ''}
+    <div class="frow"><label class="f">Lampiran<input class="inp" name="lampiran" value="-"></label><label class="f">Tanggal surat<input class="inp" type="date" name="tglSurat" value="${hariIni()}"></label></div>
+    <h3 style="margin:16px 0 8px;font-size:13px;letter-spacing:.06em;text-transform:uppercase;color:var(--or2)">Jadwal pertemuan</h3>
+    <div class="frow"><label class="f">Tanggal pertemuan<input class="inp" type="date" name="hari" required value="${tglDef}"></label><label class="f">Pukul<input class="inp" name="pukul" required value="09.00 WIT s.d. selesai"></label></div>
+    <label class="f">Tempat<input class="inp" name="tempat" required value="Ruang Program Keahlian RPL dan TJKT"></label>
+    <h3 style="margin:16px 0 8px;font-size:13px;letter-spacing:.06em;text-transform:uppercase;color:var(--or2)">Penanda tangan</h3>
+    <div class="frow"><label class="f">Wali kelas ${esc(R.kelas)}<input class="inp" name="wali" value="${esc(set.nama_wali || '')}" placeholder="Nama wali kelas"></label><label class="f">NIP wali kelas (boleh kosong)<input class="inp" name="nipWali"></label></div>
+    <p class="muted small">Kepala Program Keahlian: ${esc(set.nama_kaprodi || '(belum diisi di Pengaturan)')}${set.nip_kaprodi ? ' · NIP ' + esc(set.nip_kaprodi) : ''}. Nama dan NIP Kapro diubah di Pengaturan.</p>
+    <div style="display:flex;gap:8px;margin-top:12px"><button class="btn">Cetak surat</button><button type="button" class="btn g" data-tutup>Batal</button></div></form>`, { lebar: true, tanpaFokus: true });
+  const f = $('#fsp', d), ubah = {};
+  $$('[data-no]', f).forEach(inp => inp.addEventListener('input', () => {
+    const i = +inp.dataset.no; ubah[i] = true;
+    let v = inp.value;
+    for (let k = i + 1; k < list.length; k++) { v = nomorBerikut(v); if (!ubah[k]) fe(f, 'nomor' + k).value = v; }
+  }));
+  f.onsubmit = e => {
+    e.preventDefault();
+    const hari = fe(f, 'hari').value, h = new Date(hari + 'T12:00:00');
+    const bersama = { lampiran: fe(f, 'lampiran').value.trim(), tglSurat: fe(f, 'tglSurat').value, hari: HARI[h.getDay()] + ', ' + tglID(hari), pukul: fe(f, 'pukul').value.trim(), tempat: fe(f, 'tempat').value.trim(), wali: fe(f, 'wali').value.trim(), nipWali: fe(f, 'nipWali').value.trim() };
+    const nomorAkhir = list.map((x, i) => fe(f, 'nomor' + i).value.trim());
+    if (nomorAkhir.some(v => !v)) return toast('Isi nomor surat dari TU', true);
+    localStorage.setItem('ek_nomor_surat', nomorAkhir[nomorAkhir.length - 1]);
+    tutupModal();
+    cetak(list.map((x, i) => suratPanggilan(x, R, Object.assign({ nomor: nomorAkhir[i] }, bersama))).join(''));
+  };
 }
 function rekapKelasHTML(R) {
   return `<div class="paper">${kop(R.set)}<p style="text-align:center"><b>REKAP KEHADIRAN SISWA KELAS ${esc(R.kelas)}<br>${blnID(R.bulan).toUpperCase()}</b></p>
@@ -1222,7 +1269,16 @@ async function vAtur(el) {
   const r = await api('pengaturan'), s = r.set, adm = S.user.peran === 'admin';
   el.innerHTML = `<div class="hd"><div><h1>Pengaturan</h1><p>${adm ? 'Ubah lalu tekan Simpan.' : 'Hanya Kapro yang dapat mengubah pengaturan.'} Mode absen ada di Absen Siswa, Layar QR. Sidik jari, wajah, dan radius ada di Cara verifikasi. Semester, hari sekolah, dan hari libur ada di Kalender pendidikan.</p></div></div>
   <form id="fa"><div class="g2">${KELOMPOK_ATUR.map(([g, f]) => `<div class="card"><h2>${g}</h2><div style="margin-top:12px">${f.map(([k, l, t]) => t === 'yatidak' ? `<label class="f">${l}<select class="inp" name="${k}" ${adm ? '' : 'disabled'}>${opsi([{ v: 'ya', l: 'Ya' }, { v: 'tidak', l: 'Tidak' }], s[k])}</select></label>` : `<label class="f">${l}<input class="inp" name="${k}" type="${t || 'text'}" value="${esc(s[k] || '')}" ${adm ? '' : 'disabled'}></label>`).join('')}</div></div>`).join('')}</div>
-  ${adm ? '<button class="btn" style="margin-top:14px">Simpan pengaturan</button>' : ''}</form>`;
+  ${adm ? '<button class="btn" style="margin-top:14px">Simpan pengaturan</button>' : ''}</form>
+  <div class="card" style="margin-top:14px"><h2>Kop surat</h2><div class="sub">Gambar kop yang sudah jadi (JPG atau PNG, lebar penuh, misalnya 2000 x 300 piksel). Dipakai di surat panggilan, rekap, dan rapor. Bila kosong, dipakai kop teks (logo, nama sekolah, alamat).</div>
+    <div id="kopPrev" style="margin-top:10px">${s.kop_gambar ? `<img src="${esc(s.kop_gambar)}" alt="Kop surat" referrerpolicy="no-referrer" style="width:100%;max-height:160px;object-fit:contain;background:#fff;border-radius:10px;padding:6px;box-sizing:border-box">` : kosong('Belum ada kop gambar. Surat memakai kop teks.')}</div>
+    ${adm ? `${kotakUnggah('fkop', 'Pilih gambar kop surat')}<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px"><button class="btn" id="bkop">Unggah kop surat</button>${s.kop_gambar ? '<button class="btn g" id="hkop">Hapus, pakai kop teks</button>' : ''}</div>` : ''}</div>`;
+  pasangPratinjau('fkop');
+  if ($('#bkop')) $('#bkop').onclick = e => sibuk(e.target, async () => {
+    const g = $('#fkop').files[0]; if (!g) throw new Error('Pilih gambar kop surat dulu');
+    await api('kopSimpan', { gambar: await bacaBerkas(g, 2000, 0.9) }); toast('Kop surat tersimpan'); rute();
+  });
+  if ($('#hkop')) $('#hkop').onclick = e => { if (confirm('Hapus kop gambar dan kembali ke kop teks?')) sibuk(e.target, async () => { await api('kopSimpan', { hapus: true }); toast('Kop gambar dihapus'); rute(); }); };
   $('#fa').onsubmit = e => {
     e.preventDefault(); const f = e.target, nilai = {};
     KELOMPOK_ATUR.forEach(([, fs]) => fs.forEach(([k]) => { nilai[k] = fe(f, k).value; }));
